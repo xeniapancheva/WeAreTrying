@@ -31,6 +31,14 @@ public class KillerAI : MonoBehaviour
 
     private CinemachineBlendDefinition blendStyle;
 
+    public bool ExternalControl { get; set; } = false;
+    public bool IsKilling => isKilling;
+    public Transform TargetPlayer => player;
+    public NavMeshAgent Agent => agent;
+    public AudioSource EffectsAudio => effectsPlayer;
+    public float ReachRange => reachRange;
+    public event System.Action OnPlayerCaught;
+
     private void Awake()
     {
         agent = GetComponent<NavMeshAgent>();
@@ -49,7 +57,8 @@ public class KillerAI : MonoBehaviour
     {
         if (MainManager.Instance.IsPaused || isKilling) return;
 
-        agent.SetDestination(player.position);
+        if (!ExternalControl)
+            agent.SetDestination(player.position);
 
         if (agent.remainingDistance < reachRange &&
             agent.pathStatus == NavMeshPathStatus.PathComplete &&
@@ -76,6 +85,7 @@ public class KillerAI : MonoBehaviour
 
         MainManager.Instance.BlockPlayer(true);
 
+        OnPlayerCaught?.Invoke();
         killEvent.Invoke();
     }
 }

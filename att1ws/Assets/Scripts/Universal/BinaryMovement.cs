@@ -22,6 +22,13 @@ public class BinaryMovement : MonoBehaviour
     private bool isMoving = false;
     private AudioSource effectsPlayer;
 
+    public bool IsOpened => opened;
+    public bool IsMoving => isMoving;
+    public bool IsLocked { get; set; } = false;
+
+    public event System.Action<BinaryMovement, bool> OnStateChanged;
+    public event System.Action<BinaryMovement> OnLockedAttempt;
+
     private void Awake()
     {
         effectsPlayer = GetComponent<AudioSource>();
@@ -32,7 +39,31 @@ public class BinaryMovement : MonoBehaviour
 
     public void Interact()
     {
+        if (IsLocked)
+        {
+            OnLockedAttempt?.Invoke(this);
+            return;
+        }
+
         if (!isMoving)
+        {
+            StartCoroutine(StartMoving());
+            StartCoroutine(PlaySounds());
+        }
+    }
+
+    public void ForceClose()
+    {
+        if (opened && !isMoving)
+        {
+            StartCoroutine(StartMoving());
+            StartCoroutine(PlaySounds());
+        }
+    }
+
+    public void ForceOpen()
+    {
+        if (!opened && !isMoving)
         {
             StartCoroutine(StartMoving());
             StartCoroutine(PlaySounds());
@@ -69,6 +100,7 @@ public class BinaryMovement : MonoBehaviour
 
         opened = !opened;
         isMoving = false;
+        OnStateChanged?.Invoke(this, opened);
     }
 
     private IEnumerator PlaySounds()

@@ -24,6 +24,9 @@ public class LightFlicker : MonoBehaviour
     private bool isOn;
     private Coroutine routine;
 
+    public bool IsOn => isOn;
+    public float BaseIntensity => baseIntensity;
+
     private void Awake()
     {
         targetLight = GetComponent<Light>();

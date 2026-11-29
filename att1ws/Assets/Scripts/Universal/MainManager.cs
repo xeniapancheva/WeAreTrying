@@ -85,6 +85,11 @@ public class MainManager : MonoBehaviour
 
     public static MainManager Instance { get; private set; }
 
+    public PlayerController Player => player;
+    public IReadOnlyList<string> CurrentTasks => tasks;
+    public event System.Action<string, bool> OnTaskChanged;
+    public event System.Action<string, bool> OnInventoryChanged;
+
     public GameData Data { get; private set; } = new GameData();
     public int PlayerBlockLayers { get; private set; } = 0;
     public bool IsExecutingTriggers { get; private set; } = false;
@@ -333,20 +338,24 @@ public class MainManager : MonoBehaviour
 
     public void AddTask(string s)
     {
-        tasks.Add(s);
+        if (!tasks.Contains(s))
+            tasks.Add(s);
         UpdateTask();
+        OnTaskChanged?.Invoke(s, true);
     }
 
     public void RemoveTask(string s)
     {
         tasks.Remove(s);
         UpdateTask();
+        OnTaskChanged?.Invoke(s, false);
     }
 
     public void ClearTasks()
     {
         tasks.Clear();
         UpdateTask();
+        OnTaskChanged?.Invoke("", false);
     }
 
     public void UpdateTask()
@@ -362,11 +371,13 @@ public class MainManager : MonoBehaviour
     public void AddItem(string s)
     {
         inventory.Add(s);
+        OnInventoryChanged?.Invoke(s, true);
     }
 
     public void RemoveItem(string s)
     {
         inventory.Remove(s);
+        OnInventoryChanged?.Invoke(s, false);
     }
 
     public bool HasItem(string s)

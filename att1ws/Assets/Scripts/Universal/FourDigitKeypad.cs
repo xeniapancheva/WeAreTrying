@@ -1,3 +1,4 @@
+using System.Collections;
 using System.Linq;
 using TMPro;
 using UnityEngine;
@@ -20,6 +21,12 @@ public class FourDigitKeypad : MonoBehaviour
     [SerializeField] private int[] correctCode = { 0, 0, 0, 0 };
     private int displayIndex = -1;
     private int[] displayNumbers = { -1, -1, -1, -1 };
+
+    public int WrongAttempts { get; private set; } = 0;
+    public bool IsTemporarilyLocked { get; private set; } = false;
+
+    public event System.Action<int> OnWrongAttempt;
+    public event System.Action OnCorrectAttempt;
     
 
     [Header("Keys")]
@@ -75,7 +82,7 @@ public class FourDigitKeypad : MonoBehaviour
 
     private void Update()
     {
-        if (MainManager.Instance.IsPaused || MainManager.Instance.IsExecutingTriggers) return;
+        if (MainManager.Instance.IsPaused || MainManager.Instance.IsExecutingTriggers || IsTemporarilyLocked) return;
 
         playSound = false;
 
@@ -124,13 +131,55 @@ public class FourDigitKeypad : MonoBehaviour
 
         if (displayNumbers.SequenceEqual(correctCode))
         {
+            WrongAttempts = 0;
             correctEvent.Invoke();
             effectsPlayer.PlayOneShot(correctEffect);
+            OnCorrectAttempt?.Invoke();
         }
         else
         {
+            WrongAttempts++;
             wrongEvent.Invoke();
             effectsPlayer.PlayOneShot(wrongEffect);
+            OnWrongAttempt?.Invoke(WrongAttempts);
         }
+    }
+
+    public void LockTemporarily(float duration)
+    {
+        if (!gameObject.activeInHierarchy) return;
+        StartCoroutine(TemporaryLockRoutine(duration));
+    }
+
+    private IEnumerator TemporaryLockRoutine(float duration)
+    {
+        IsTemporarilyLocked = true;
+        string[] glitchChars = { "E", "R", "R", "!" };
+        float elapsed = 0f;
+        bool toggle = false;
+
+        while (elapsed < duration)
+        {
+            toggle = !toggle;
+            for (int i = 0; i < displays.Length; i++)
+            {
+                if (displays[i] != null)
+                    displays[i].text = toggle ? glitchChars[i % glitchChars.Length] : "-";
+            }
+            yield return new WaitForSeconds(0.18f);
+            elapsed += 0.18f;
+        }
+
+        for (int i = 0; i < displayNumbers.Length; i++)
+            displayNumbers[i] = -1;
+        displayIndex = -1;
+
+        for (int i = 0; i < displays.Length; i++)
+        {
+            if (displays[i] != null)
+                displays[i].text = "";
+        }
+
+        IsTemporarilyLocked = false;
     }
 }

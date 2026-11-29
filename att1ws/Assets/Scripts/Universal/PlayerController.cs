@@ -129,6 +129,13 @@ public class PlayerController : MonoBehaviour
     public PlayerCanDo CanDo = new PlayerCanDo();
 
     public bool isCrouched { get; private set; } = false;
+    public PlayerState CurrentState => state;
+    public Transform PlayerCamera => playerCam;
+    public Transform PlayerHold => playerHold;
+    public Vector3 HorizontalVelocity => new Vector3(move.x, 0f, move.z);
+    public LayerMask PhysicalLayer => physicalLayer;
+
+    public event System.Action<PlayerState, SurfaceType> OnFootstep;
 
     private float velocityY = -1f;
 
@@ -423,6 +430,7 @@ public class PlayerController : MonoBehaviour
                     else
                         playerAd.PlayOneShot(surfaceSound.WalkSounds[Random.Range(0, surfaceSound.WalkSounds.Length)]);
 
+                    OnFootstep?.Invoke(state, surfaceSound.SurfaceTag);
                     break;
                 }
             }

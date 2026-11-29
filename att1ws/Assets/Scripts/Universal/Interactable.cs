@@ -7,6 +7,10 @@ public class Interactable : MonoBehaviour
     [SerializeField] private UnityEvent onInteraction;
 
     private Outline outline;
+    private System.Action overrideAction;
+
+    public string Prompt => prompt;
+    public static event System.Action<Interactable> OnAnyInteracted;
 
     private void Start()
     {
@@ -14,10 +18,16 @@ public class Interactable : MonoBehaviour
         SetFocused(false);
     }
 
+    public void SetPromptText(string newPrompt) => prompt = newPrompt;
+
+    public void SetOverrideAction(System.Action action) => overrideAction = action;
+
     public void Interact()
     {
         SetFocused(false);
-        onInteraction.Invoke();
+        OnAnyInteracted?.Invoke(this);
+        if (overrideAction != null) overrideAction.Invoke();
+        else onInteraction.Invoke();
     }
 
     public void SetFocused(bool b)

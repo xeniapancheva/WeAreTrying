@@ -150,6 +150,7 @@ public class MainMenuManager : MonoBehaviour
         effectsPlayer.PlayOneShot(selectEffect);
 
         PlayerPrefs.DeleteAll();
+        Ashgrove.Adaptive.RunMemoryState.ResetSession();
         GetData();
 
         audioMixer.SetFloat("MasterVolume", ToDb(data.masterVolume));
@@ -166,6 +167,7 @@ public class MainMenuManager : MonoBehaviour
     public void StartGame()
     {
         effectsPlayer.PlayOneShot(selectEffect);
+        Ashgrove.Adaptive.RunMemoryState.ResetSession();
 
         StartCoroutine(StartGameCoroutine());
     }
