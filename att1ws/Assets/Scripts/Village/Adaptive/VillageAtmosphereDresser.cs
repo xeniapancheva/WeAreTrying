@@ -15,19 +15,32 @@ namespace Ashgrove.Adaptive
     {
         public GameObject WarningBellObject { get; private set; }
         public LightFlicker WarningBellLamp { get; private set; }
+        public WellHatchController WellHatch { get; private set; }
 
         private AudioSource musicAudio;
         private AudioClip cleanWindClip;
+        private AudioClip hatchCreakClip;
+        private AudioClip hatchUnlockClip;
         private bool applied;
 
-        public void ApplyDressing(Transform envRoot, Transform lightingRoot, Transform housesRoot, MainManager mainManager, AudioClip windClip)
+        public void ApplyDressing(
+            Transform envRoot,
+            Transform lightingRoot,
+            Transform housesRoot,
+            MainManager mainManager,
+            AudioClip windClip,
+            AudioClip creakClip = null,
+            AudioClip unlockClip = null)
         {
             if (applied) return;
             applied = true;
             cleanWindClip = windClip;
+            hatchCreakClip = creakClip;
+            hatchUnlockClip = unlockClip;
 
             TuneAtmosphereVisibility(envRoot, lightingRoot);
             ConfigureCleanAmbience(mainManager);
+            DisableGrassCollisions(envRoot);
             RedesignScaryWell(envRoot);
             BuildCarRoadBoundary(envRoot);
             BuildDesertedStorytellingProps(envRoot, housesRoot);
@@ -107,6 +120,29 @@ namespace Ashgrove.Adaptive
             }
         }
 
+        // ------------------------------------------------------------------ Item 3: Remove Grass & Foliage Collisions
+        private void DisableGrassCollisions(Transform envRoot)
+        {
+            if (envRoot == null) return;
+
+            Transform grassTufts = envRoot.Find("GrassTufts");
+            if (grassTufts != null)
+            {
+                var cols = grassTufts.GetComponentsInChildren<Collider>(true);
+                for (int i = 0; i < cols.Length; i++)
+                    cols[i].enabled = false;
+            }
+
+            // Also disable MeshColliders on raised Leaves_* patches and any stray Grass_* meshes (never Ground_* terrain!)
+            var allCols = envRoot.GetComponentsInChildren<Collider>(true);
+            for (int i = 0; i < allCols.Length; i++)
+            {
+                string n = allCols[i].gameObject.name;
+                if (n.StartsWith("Grass_") || n.StartsWith("Leaves_"))
+                    allCols[i].enabled = false;
+            }
+        }
+
         // ------------------------------------------------------------------ Item 1: Car Road South Boundary Wall
         private void BuildCarRoadBoundary(Transform envRoot)
         {
@@ -118,27 +154,27 @@ namespace Ashgrove.Adaptive
             col.size = new Vector3(18f, 6f, 1.0f);
         }
 
-        // ------------------------------------------------------------------ Item 1: Original Well, Larger & Visually Very Deep
+        // ------------------------------------------------------------------ Item 6: Deep Well Shader + 3D Hinged Iron-Bound Hatch Lid
         private void RedesignScaryWell(Transform envRoot)
         {
             if (envRoot == null) return;
             Transform well = envRoot.Find("Well");
             if (well == null) return;
 
-            // Keep the classic old well intact, just noticeably larger and more imposing on the square!
+            // Keep the classic old well intact, noticeably larger and imposing on the square
             well.localScale = new Vector3(1.36f, 1.12f, 1.36f);
 
-            // Realign WellDollSpot to sit cleanly on the enlarged stone rim
+            // Realign WellDollSpot to sit cleanly on the south stone rim in front of the hatch
             GameObject mech = GameObject.Find("--- MECHANICS ---");
             if (mech != null)
             {
                 Transform dollSpot = mech.transform.Find("Items/WellDollSpot");
                 if (dollSpot != null)
-                    dollSpot.position = new Vector3(0f, 0.96f, -1.35f);
+                    dollSpot.position = new Vector3(0f, 0.96f, -1.42f);
             }
 
-            // Replace ONLY the shallow M_Black bottom cap slot with an invisible alpha-discard material (NO mesh modification!)
-            // so the player can peer straight down into a genuinely deep 12-meter shaft.
+            // Hide shallow bottom cap (slot 1), hanging rope (slot 4) and bucket (slot 5) safely via alpha-discard
+            // (NO mesh modification — preserves static batching!) so the 3D hatch and deep shaft have zero clipping.
             Transform wellMeshT = well.Find("WellMesh");
             if (wellMeshT != null)
             {
@@ -149,53 +185,129 @@ namespace Ashgrove.Adaptive
                     var mats = rend.sharedMaterials;
                     for (int i = 0; i < mats.Length; i++)
                     {
-                        if (mats[i] != null && mats[i].name.Contains("M_Black"))
+                        bool isBlackCap = mats[i] != null && mats[i].name.Contains("M_Black");
+                        bool isRopeOrBucket = (i == 4 || i == 5);
+                        if (isBlackCap || isRopeOrBucket)
                             mats[i] = invisibleMat;
                     }
                     rend.sharedMaterials = mats;
                 }
             }
 
-            // Build a real 12-meter-deep dark stone shaft descending beneath the old well!
-            GameObject shaftRoot = new GameObject("DeepWellShaft");
-            shaftRoot.transform.SetParent(well, false);
+            // Locate vanilla top Lid collider so WellHatchController can enable/disable it as the hatch closes/opens
+            Transform lidT = well.Find("Lid");
+            Collider lidCol = lidT != null ? lidT.GetComponent<Collider>() : null;
 
             Material mWellStone = FindMaterial("M_WellStone", new Color(0.28f, 0.30f, 0.32f));
-            Material mAbyssBlack = MakeFlatPs1Mat(Color.black);
+            Material mWoodDark = FindMaterial("M_WoodDark", new Color(0.20f, 0.14f, 0.11f));
+            Material mPlanks = FindMaterial("M_PlanksWall", new Color(0.30f, 0.23f, 0.18f));
+            Material mMetal = FindMaterial("M_MetalRust", new Color(0.24f, 0.22f, 0.21f));
+            Material mIronDark = MakeFlatPs1Mat(new Color(0.14f, 0.14f, 0.16f));
 
-            // 6 progressively darker stone shaft rings descending to y = -11.5 (local coords)
-            int segments = 6;
-            for (int seg = 0; seg < segments; seg++)
+            // 1. TRUE 3D PARALLAX WELL DEPTH DISC (sits at localY = 0.72, ABOVE Square cobblestone floor at y=0.07!)
+            GameObject depthDisc = GameObject.CreatePrimitive(PrimitiveType.Quad);
+            depthDisc.name = "WellDepthDisc";
+            depthDisc.transform.SetParent(well, false);
+            depthDisc.transform.localPosition = new Vector3(0f, 0.72f, 0f);
+            depthDisc.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
+            depthDisc.transform.localScale = new Vector3(1.80f, 1.80f, 1f);
+            var discCol = depthDisc.GetComponent<Collider>();
+            if (discCol != null) Destroy(discCol);
+
+            Shader depthShader = Shader.Find("PS1/WellDepth");
+            Material depthMat = null;
+            if (depthShader != null)
             {
-                float shade = Mathf.Lerp(0.45f, 0.04f, (float)seg / (segments - 1));
-                Material ringMat = new Material(mWellStone);
-                ringMat.color = new Color(shade, shade * 1.04f, shade * 1.08f);
+                depthMat = new Material(depthShader);
+                Texture stoneTex = mWellStone != null && mWellStone.HasProperty("_BaseMap") ? mWellStone.GetTexture("_BaseMap") : null;
+                if (stoneTex != null) depthMat.SetTexture("_BaseMap", stoneTex);
 
-                float yTop = -0.8f - seg * 1.8f;
-                int sides = 10;
-                float radius = 0.86f;
-                for (int k = 0; k < sides; k++)
-                {
-                    float a = (k / (float)sides) * Mathf.PI * 2f;
-                    Vector3 wallPos = new Vector3(Mathf.Cos(a) * radius, yTop - 0.9f, Mathf.Sin(a) * radius);
-                    Quaternion wallRot = Quaternion.Euler(0f, -a * Mathf.Rad2Deg + 90f, 0f);
-                    MakeBox($"ShaftWall_{seg}_{k}", shaftRoot.transform, wallPos, new Vector3(0.58f, 1.85f, 0.08f), wallRot, ringMat, false);
-                }
+                Vector3 openingCenterWS = well.TransformPoint(new Vector3(0f, 0.72f, 0f));
+                depthMat.SetVector("_WellCenterWS", new Vector4(openingCenterWS.x, openingCenterWS.y, openingCenterWS.z, 0f));
+                depthMat.SetFloat("_WellRadiusWS", 0.87f * well.localScale.x);
+                depthMat.SetFloat("_WellDepthWS", 15.0f);
+                depthMat.SetColor("_WallTint", new Color(0.55f, 0.60f, 0.66f, 1f));
+                depthMat.SetFloat("_RimLight", 0.90f);
+                depthMat.SetFloat("_DepthFalloff", 0.30f);
+                depthMat.SetColor("_WaterGlowColor", new Color(0.16f, 0.38f, 0.62f, 1f));
+                depthMat.SetFloat("_WaterGlowStrength", 0.60f);
             }
+            else
+            {
+                depthMat = MakeFlatPs1Mat(new Color(0.01f, 0.015f, 0.02f));
+            }
+            var discRend = depthDisc.GetComponent<MeshRenderer>();
+            if (discRend != null) discRend.sharedMaterial = depthMat;
 
-            // Pitch-black abyss bottom far below at y = -11.6
-            MakeBox("AbyssBottom", shaftRoot.transform, new Vector3(0f, -11.6f, 0f), new Vector3(2.2f, 0.2f, 2.2f), Quaternion.identity, mAbyssBlack, false);
-
-            // Subtle cold eerie pale-blue point light deep down inside the shaft to accentuate depth
+            // Subtle cold eerie glow right inside the well mouth (brightens when hatch swings open)
             GameObject deepLightGo = new GameObject("DeepWellGlow");
-            deepLightGo.transform.SetParent(shaftRoot.transform, false);
-            deepLightGo.transform.localPosition = new Vector3(0f, -3.2f, 0f);
+            deepLightGo.transform.SetParent(well, false);
+            deepLightGo.transform.localPosition = new Vector3(0f, 0.95f, 0f);
             Light dl = deepLightGo.AddComponent<Light>();
             dl.type = LightType.Point;
             dl.color = new Color(0.24f, 0.48f, 0.78f);
-            dl.intensity = 1.6f;
-            dl.range = 6.5f;
+            dl.intensity = 0.25f;
+            dl.range = 4.2f;
             dl.shadows = LightShadows.None;
+
+            // 2. 3D HINGED IRON-BOUND WOODEN HATCH LID (pivots cleanly on north edge between the East/West posts!)
+            GameObject hingeGo = new GameObject("WellHatchHinge");
+            hingeGo.transform.SetParent(well, false);
+            hingeGo.transform.localPosition = new Vector3(0f, 0.865f, 0.86f);
+            hingeGo.transform.localRotation = Quaternion.identity;
+
+            // Heavy wooden plank hatch body (extends from z=0 to z=-1.72 in hinge-local space, width 1.76)
+            GameObject lidBody = MakeBox("HatchPlankBase", hingeGo.transform, new Vector3(0f, 0.045f, -0.86f), new Vector3(1.72f, 0.07f, 1.72f), Quaternion.identity, mWoodDark, false);
+
+            // Individual raised wooden planks across the hatch for chunky PS1 silhouette
+            for (int p = -2; p <= 2; p++)
+            {
+                float px = p * 0.33f;
+                Material plankMat = (p % 2 == 0) ? mPlanks : mWoodDark;
+                MakeBox($"HatchPlank_{p + 2}", hingeGo.transform, new Vector3(px, 0.082f, -0.86f), new Vector3(0.29f, 0.025f, 1.70f), Quaternion.identity, plankMat, false);
+            }
+
+            // Crossed forged iron reinforcement straps + outer iron rim frame
+            MakeBox("IronStrap_N", hingeGo.transform, new Vector3(0f, 0.10f, -0.22f), new Vector3(1.74f, 0.03f, 0.12f), Quaternion.identity, mMetal, false);
+            MakeBox("IronStrap_S", hingeGo.transform, new Vector3(0f, 0.10f, -1.50f), new Vector3(1.74f, 0.03f, 0.12f), Quaternion.identity, mMetal, false);
+            MakeBox("IronStrap_DiagA", hingeGo.transform, new Vector3(0f, 0.105f, -0.86f), new Vector3(1.60f, 0.024f, 0.10f), Quaternion.Euler(0f, 45f, 0f), mIronDark, false);
+            MakeBox("IronStrap_DiagB", hingeGo.transform, new Vector3(0f, 0.105f, -0.86f), new Vector3(1.60f, 0.024f, 0.10f), Quaternion.Euler(0f, -45f, 0f), mIronDark, false);
+
+            // Two iron hinge barrels anchored at the north pivot (z = 0)
+            MakeBox("HingeKnuckle_L", hingeGo.transform, new Vector3(-0.55f, 0.08f, -0.02f), new Vector3(0.16f, 0.10f, 0.16f), Quaternion.identity, mIronDark, false);
+            MakeBox("HingeKnuckle_R", hingeGo.transform, new Vector3(0.55f, 0.08f, -0.02f), new Vector3(0.16f, 0.10f, 0.16f), Quaternion.identity, mIronDark, false);
+
+            // Iron pull handle on the south edge of the hatch
+            MakeBox("HatchHandleBar", hingeGo.transform, new Vector3(0f, 0.16f, -1.52f), new Vector3(0.32f, 0.045f, 0.045f), Quaternion.identity, mMetal, false);
+            MakeBox("HatchHandlePost_L", hingeGo.transform, new Vector3(-0.14f, 0.125f, -1.52f), new Vector3(0.045f, 0.07f, 0.045f), Quaternion.identity, mMetal, false);
+            MakeBox("HatchHandlePost_R", hingeGo.transform, new Vector3(0.14f, 0.125f, -1.52f), new Vector3(0.045f, 0.07f, 0.045f), Quaternion.identity, mMetal, false);
+
+            // Heavy Iron Padlock & Hasp on the front south rim (hidden once unlocked with Well Hatch Key!)
+            GameObject padlockGroup = new GameObject("WellPadlockGroup");
+            padlockGroup.transform.SetParent(hingeGo.transform, false);
+            MakeBox("PadlockHasp", padlockGroup.transform, new Vector3(0f, 0.06f, -1.72f), new Vector3(0.16f, 0.22f, 0.08f), Quaternion.identity, mMetal, false);
+            MakeBox("PadlockBody", padlockGroup.transform, new Vector3(0f, -0.06f, -1.78f), new Vector3(0.24f, 0.28f, 0.12f), Quaternion.identity, mIronDark, false);
+            MakeBox("PadlockShackle", padlockGroup.transform, new Vector3(0f, 0.12f, -1.78f), new Vector3(0.16f, 0.14f, 0.06f), Quaternion.identity, mMetal, false);
+            MakeBox("LockChainBar", padlockGroup.transform, new Vector3(0f, 0.115f, -0.86f), new Vector3(0.14f, 0.04f, 1.76f), Quaternion.identity, mMetal, false);
+
+            // Trigger hitbox cleanly bounded to the hatch lid itself (z in [-0.84..+1.08]) so it never overlaps WellDollSpot at z=-1.42!
+            GameObject hatchHit = new GameObject("Hitbox");
+            hatchHit.transform.SetParent(lidBody.transform, false);
+            hatchHit.layer = LayerMask.NameToLayer("Trigger");
+            var hCol = hatchHit.AddComponent<BoxCollider>();
+            hCol.isTrigger = true;
+            hCol.center = new Vector3(0f, 0.6f, 0.05f);
+            hCol.size = new Vector3(0.92f, 3.2f, 0.82f);
+
+            var ol = lidBody.AddComponent<Outline>();
+            ol.OutlineWidth = 5f;
+            ol.OutlineColor = new Color(0.85f, 0.92f, 1f);
+
+            var hatchInter = lidBody.AddComponent<Interactable>();
+            hatchInter.SetPromptText("Locked Well Hatch");
+
+            WellHatch = well.gameObject.AddComponent<WellHatchController>();
+            WellHatch.Initialize(hingeGo.transform, padlockGroup, lidCol, depthMat, dl, hatchInter, hatchCreakClip, hatchUnlockClip);
         }
 
         public static Material CreateInvisibleDiscardMat()
@@ -253,12 +365,18 @@ namespace Ashgrove.Adaptive
                 MakeBox("SpilledMail_3", pf.transform, new Vector3(-1.25f, 0.13f, -0.35f), new Vector3(0.30f, 0.012f, 0.22f), Quaternion.Euler(0f, 71f, 0f), mPaper, false);
             }
 
-            // 2. HOUSE_WARDEN — nightstand, footlocker, firewood, rug, coat rack, scattered ledgers
+            // 2. HOUSE_WARDEN — interior wooden ceiling (hides stone chimney poking down from roof!) + cabin furniture
             Transform hWarden = housesRoot.Find("House_Warden");
             if (hWarden != null)
             {
                 GameObject wf = new GameObject("WardenExtraFurniture");
                 wf.transform.SetParent(hWarden, false);
+
+                // Item 5: Flat wooden plank ceiling & rafters at y=2.74 above WardenLamp (y=2.25) so the stone chimney
+                // poking down through the gable roof (y=2.80..4.00) is completely concealed from inside.
+                MakeBox("WardenCeiling", wf.transform, new Vector3(0f, 2.74f, 0f), new Vector3(6.82f, 0.08f, 5.82f), Quaternion.identity, mWoodDark, false);
+                MakeBox("WardenRafter_N", wf.transform, new Vector3(0f, 2.66f, 1.15f), new Vector3(6.75f, 0.14f, 0.18f), Quaternion.identity, mPlanks, false);
+                MakeBox("WardenRafter_S", wf.transform, new Vector3(0f, 2.66f, -1.15f), new Vector3(6.75f, 0.14f, 0.18f), Quaternion.identity, mPlanks, false);
 
                 MakeBox("Nightstand", wf.transform, new Vector3(-1.45f, 0.40f, 2.25f), new Vector3(0.48f, 0.56f, 0.45f), Quaternion.identity, mWoodDark, true);
                 CreateCandleWithLight("NightstandCandle", wf.transform, new Vector3(-1.45f, 0.68f, 2.25f), mCandle, mFlame, new Color(1f, 0.68f, 0.35f), 0.9f, 3.6f);
@@ -270,12 +388,15 @@ namespace Ashgrove.Adaptive
                 MakeBox("DeskLedger", wf.transform, new Vector3(1.12f, 0.91f, 1.08f), new Vector3(0.28f, 0.03f, 0.36f), Quaternion.Euler(0f, -16f, 0f), mPaper, false);
             }
 
-            // 3. HOUSE_ABANDONED (Council House) — furnished meeting room + barricades pushed from inside!
+            // 3. HOUSE_ABANDONED (Council House) — interior ceiling + furnished meeting room + barricades pushed from inside!
             Transform hAband = housesRoot.Find("House_Abandoned");
             if (hAband != null)
             {
                 GameObject af = new GameObject("CouncilInteriorFurniture");
                 af.transform.SetParent(hAband, false);
+
+                // Conceal roof chimney overhang inside Council House as well
+                MakeBox("CouncilCeiling", af.transform, new Vector3(0f, 2.66f, 0f), new Vector3(7.82f, 0.08f, 5.82f), Quaternion.identity, mWoodDark, false);
 
                 // Council chairs around the central table (one toppled!)
                 MakeBox("CouncilChair_N", af.transform, new Vector3(0f, 0.45f, 1.55f), new Vector3(0.46f, 0.65f, 0.46f), Quaternion.identity, mWoodDark, true);
@@ -352,9 +473,7 @@ namespace Ashgrove.Adaptive
                 MakeBox($"ScatteredPaper_{i}", decorRoot.transform, paperSpots[i], new Vector3(0.32f, 0.012f, 0.42f), Quaternion.Euler(0f, i * 47f + 15f, 0f), mat, false);
             }
 
-            // 3. TOPPLED DEBRIS & MILD DECAY
-            MakeBox("WellLidPlank_1", decorRoot.transform, new Vector3(1.55f, 0.11f, -0.45f), new Vector3(1.05f, 0.05f, 0.22f), Quaternion.Euler(4f, 28f, -6f), mWoodDark, false);
-            MakeBox("WellLidPlank_2", decorRoot.transform, new Vector3(1.38f, 0.14f, -0.82f), new Vector3(0.95f, 0.05f, 0.20f), Quaternion.Euler(-5f, -14f, 9f), mPlanks, false);
+            // 3. TOPPLED DEBRIS & MILD DECAY (keep cloth scrap near the sealed well; hatch itself is now closed on the rim)
             MakeBox("WellClothScrap", decorRoot.transform, new Vector3(-1.35f, 0.085f, 0.55f), new Vector3(0.28f, 0.015f, 0.24f), Quaternion.Euler(0f, 52f, 0f), mRedCloth, false);
 
             MakeBox("AbandonedDebris_1", decorRoot.transform, new Vector3(-13.8f, 0.16f, 14.2f), new Vector3(1.4f, 0.08f, 0.26f), Quaternion.Euler(14f, 22f, -12f), mPlanks, false);

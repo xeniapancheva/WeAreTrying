@@ -105,6 +105,11 @@ namespace Ashgrove.Adaptive
             startDelayTimer = Mathf.Max(startDelayTimer, seconds);
         }
 
+        public void SetInitialPatrolTarget(Vector3 pos)
+        {
+            LastKnownPlayerPos = pos;
+        }
+
         public void ForceState(KillerFsmState newState)
         {
             CurrentState = newState;
@@ -190,7 +195,20 @@ namespace Ashgrove.Adaptive
             DistanceToPlayer = Vector3.Distance(transform.position, playerTransform.position);
 
             LayerMask mask = playerController != null ? playerController.PhysicalLayer : Physics.DefaultRaycastLayers;
-            HasLineOfSight = DistanceToPlayer <= sightRange && !Physics.Linecast(killerEye, playerEye, mask);
+            bool clearRay = DistanceToPlayer <= sightRange && !Physics.Linecast(killerEye, playerEye, mask);
+            if (CurrentState == KillerFsmState.Stalk)
+            {
+                // While stalking (e.g. right after climbing out of the well facing the gate),
+                // Mira only spots the player inside her forward vision cone (or within 3.5m behind her).
+                Vector3 flatToPlayer = new Vector3(toPlayer.x, 0f, toPlayer.z);
+                bool inFrontCone = flatToPlayer.sqrMagnitude < 0.01f ||
+                                   Vector3.Dot(transform.forward, flatToPlayer.normalized) > 0.15f;
+                HasLineOfSight = clearRay && (inFrontCone || DistanceToPlayer < 3.5f);
+            }
+            else
+            {
+                HasLineOfSight = clearRay;
+            }
 
             if (HasLineOfSight)
             {

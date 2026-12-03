@@ -1,40 +1,44 @@
 using System.Collections;
 using TMPro;
 using UnityEngine;
+using UnityEngine.AI;
 
 namespace Ashgrove.Adaptive
 {
     /// <summary>
     /// Orchestrates the finalized Variant B 4-Act story of ASHGROVE across every building on the map:
     /// - Backstory: 3 years ago on April 14, the protagonist accidentally struck Mira in the fog at the gate,
-    ///   panicked, hid her in the well, and fled—repressing the memory.
+    ///   panicked, hid her in the well, and fled—repressing the memory. The frightened Council bolted an iron
+    ///   hatch over the well and locked the Well Hatch Key inside their boarded house.
     /// - 5 physical readable notes (NoticeBoard, Diary, PostmanNote, ShedNote, CouncilLetter) using LMB to close.
     /// - Watertight chain: PostOffice (PostmanNote) -> NorthHouse (Thomas quiet-check) -> Shed (Doll + Crowbar + ShedNote)
     ///   -> NW Graveyard (pry 9th unmarked grave with Crowbar -> Council Key + Mira's Locket + scare)
-    ///   -> Abandoned Council House (Crowbar boards + Council Key lock -> CouncilLetter + Iron Well Seal).
-    /// - Act IV Endless Chase Condition: Placing the doll locks the Village Gate! Chase does NOT end until the player
-    ///   either rings the Warning Bell (Path A -> Loop Ending) or locks the Iron Well Seal on the well (Path B -> Dawn Ending).
+    ///   -> Abandoned Council House (Crowbar boards + Council Key lock -> CouncilLetter + Well Hatch Key).
+    /// - Act III Spawn: On picking up the Doll, Mira climbs out of the Well facing the Village Gate (South),
+    ///   so the player exiting the shed/alley does not immediately trigger Chase.
+    /// - Act IV Finale: Placing the doll locks the Village Gate! Either ring the Warning Bell (Path A -> Loop Ending)
+    ///   or unlock & open the Well Hatch with the Well Hatch Key to free Mira's soul (Path B -> True Dawn Ending).
     /// </summary>
     public class ExpandedStoryController : MonoBehaviour
     {
         public const string ItemCrowbar = "Crowbar";
         public const string ItemCouncilKey = "Council Key";
         public const string ItemLocket = "Mira's Locket";
-        public const string ItemWellSeal = "Well Seal";
+        public const string ItemWellHatchKey = "Well Hatch Key";
 
         public const string TaskNorthHouse = "Talk to Old Thomas (north house)";
         public const string TaskGraveyard = "9th grave (NW) -> Council Key";
         public const string TaskCouncilHouse = "Council house (Crowbar + Key)";
         public const string TaskBreakCurseBell = "Ring Warning Bell (NW square)!";
-        public const string TaskBreakCurseSeal = "Seal the Well [E] (or ring bell)!";
-        public const string TaskRunToCar = "Gate open! RUN TO THE CAR!";
+        public const string TaskUnlockWell = "Unlock Well Hatch [E] (or ring bell)!";
+        public const string TaskRunToCar = "Gate open! Return to the car!";
 
         public bool ThomasSpoken { get; private set; }
         public bool GravePried { get; private set; }
         public bool BoardsPried { get; private set; }
         public bool AbandonedOpened { get; private set; }
         public bool ChaseCurseBroken { get; private set; }
-        public bool WellSealed { get; private set; }
+        public bool WellFreed { get; private set; }
         public bool DollPlacedOnWell { get; private set; }
 
         private Transform housesRoot;
@@ -46,6 +50,7 @@ namespace Ashgrove.Adaptive
         private GazeGlitchAdapter gazeAdapter;
         private BinaryMovement gateLeaf;
         private GameObject warningBellObj;
+        private WellHatchController wellHatch;
 
         private AudioClip breathingClip;
         private AudioClip bellClip;
@@ -58,7 +63,6 @@ namespace Ashgrove.Adaptive
         private GameObject noteCanvasClone;
         private TextMeshProUGUI noteCanvasText;
         private GameObject graveFigure;
-        private GameObject wellSealSpot;
         private GameObject chaseEventsObj;
         private GameObject vanillaCarEscape;
         private GameObject carObj;
@@ -79,6 +83,7 @@ namespace Ashgrove.Adaptive
             GazeGlitchAdapter gaze,
             BinaryMovement gate,
             GameObject bellObj,
+            WellHatchController hatchCtrl,
             AudioClip breathing,
             AudioClip bell,
             AudioClip itemSfx,
@@ -97,6 +102,7 @@ namespace Ashgrove.Adaptive
             gazeAdapter = gaze;
             gateLeaf = gate;
             warningBellObj = bellObj;
+            wellHatch = hatchCtrl;
 
             breathingClip = breathing;
             bellClip = bell;
@@ -189,7 +195,7 @@ namespace Ashgrove.Adaptive
         {
             if (endingTriggered) return;
             endingTriggered = true;
-            StartCoroutine(PlayCarEndingRoutine(WellSealed));
+            StartCoroutine(PlayCarEndingRoutine(WellFreed));
         }
 
         private void HandleTaskChanged(string task, bool added)
@@ -217,19 +223,91 @@ namespace Ashgrove.Adaptive
 
         private IEnumerator BeginAct3StalkingPhase()
         {
-            yield return new WaitForSeconds(2.5f);
+            yield return new WaitForSeconds(1.2f);
 
-            if (killerObj != null && adaptiveKiller != null && !DollPlacedOnWell)
+            if (killerObj == null || adaptiveKiller == null || DollPlacedOnWell)
+                yield break;
+
+            // Item 7: Mira climbs out of the central Well facing South toward the Village Gate (yRot = 180°),
+            // so the player leaving the Shed/Alley does NOT immediately trigger Chase!
+            NavMeshAgent agent = killerObj.GetComponent<NavMeshAgent>();
+            if (agent != null) agent.enabled = false;
+            adaptiveKiller.IsAct3StalkMode = true;
+            adaptiveKiller.enabled = false;
+
+            Quaternion facingGate = Quaternion.Euler(0f, 180f, 0f);
+            Vector3 shaftStart = new Vector3(0f, -1.55f, 0f);
+            Vector3 rimCrest = new Vector3(0f, 0.96f, -0.38f);
+            Vector3 southLanding = new Vector3(0f, 0.05f, -2.55f);
+
+            killerObj.transform.position = shaftStart;
+            killerObj.transform.rotation = facingGate;
+            killerObj.SetActive(true);
+
+            // Creak the heavy hatch open from beneath as Mira climbs out
+            if (wellHatch != null)
+                wellHatch.SetOpen(true, 0.65f, true);
+            if (bellClip != null && MainManager.Instance != null)
+                MainManager.Instance.PlayEffect(bellClip);
+
+            yield return new WaitForSeconds(0.25f);
+
+            // Phase 1: Rise up out of the well shaft facing the Village Gate
+            float riseDuration = 1.25f;
+            float t = 0f;
+            while (t < riseDuration)
+            {
+                if (DollPlacedOnWell) break;
+                t += Time.deltaTime;
+                float u = Mathf.Clamp01(t / riseDuration);
+                float eased = u * u * (3f - 2f * u);
+                Vector3 pos = Vector3.Lerp(shaftStart, rimCrest, eased);
+                pos.x += Mathf.Sin(u * Mathf.PI * 3f) * 0.08f;
+                killerObj.transform.position = pos;
+                killerObj.transform.rotation = facingGate;
+                yield return null;
+            }
+
+            // Phase 2: Step over the south stone rim onto the square, still facing South toward the Gate
+            float stepDuration = 0.85f;
+            t = 0f;
+            while (t < stepDuration)
+            {
+                if (DollPlacedOnWell) break;
+                t += Time.deltaTime;
+                float u = Mathf.Clamp01(t / stepDuration);
+                float eased = u * u * (3f - 2f * u);
+                Vector3 pos = Vector3.Lerp(rimCrest, southLanding, eased);
+                pos.y += Mathf.Sin(u * Mathf.PI) * 0.25f;
+                killerObj.transform.position = pos;
+                killerObj.transform.rotation = facingGate;
+                yield return null;
+            }
+
+            killerObj.transform.position = southLanding;
+            killerObj.transform.rotation = facingGate;
+
+            // Hatch slams back shut behind her (still padlocked for the player!)
+            if (wellHatch != null && wellHatch.IsLocked)
+                wellHatch.SetOpen(false, 0.45f, true);
+
+            if (agent != null)
+            {
+                agent.enabled = true;
+                if (NavMesh.SamplePosition(southLanding, out NavMeshHit hit, 3f, NavMesh.AllAreas))
+                    agent.Warp(hit.position);
+            }
+
+            adaptiveKiller.enabled = true;
+            if (!DollPlacedOnWell)
             {
                 adaptiveKiller.IsAct3StalkMode = true;
-                killerObj.transform.position = new Vector3(-13.5f, 0.05f, 23.5f);
-                killerObj.SetActive(true);
                 adaptiveKiller.ForceState(KillerFsmState.Stalk);
+                // Walk South toward the Village Gate first so she faces away from the player coming from the shed
+                adaptiveKiller.SetInitialPatrolTarget(new Vector3(0f, 0.05f, -12.5f));
+                adaptiveKiller.ApplyHeadStartDelay(0.6f);
 
-                if (bellClip != null && MainManager.Instance != null)
-                    MainManager.Instance.PlayEffect(bellClip);
-
-                QueueDialogue("You", "Something just moved out in the fog... Stay quiet and low, or head for the square.", true, true, 3.2f);
+                QueueDialogue("You", "The well hatch just flew open... Something climbed out toward the gate! Stay quiet.", true, true, 3.4f);
             }
         }
 
@@ -242,6 +320,7 @@ namespace Ashgrove.Adaptive
 
             if (adaptiveKiller != null)
             {
+                adaptiveKiller.enabled = true;
                 adaptiveKiller.IsAct3StalkMode = false;
                 adaptiveKiller.ForceState(KillerFsmState.Chase);
             }
@@ -257,13 +336,14 @@ namespace Ashgrove.Adaptive
 
             runMemory?.MarkRitualCompleted();
 
-            bool hasTrueItems = MainManager.Instance.HasItem(ItemWellSeal);
-            if (hasTrueItems && wellSealSpot != null)
+            bool hasWellKey = MainManager.Instance.HasItem(ItemWellHatchKey);
+            if (hasWellKey && wellHatch != null)
             {
-                wellSealSpot.SetActive(true);
+                if (wellHatch.HatchInteractable != null)
+                    wellHatch.HatchInteractable.SetPromptText("Unlock & Open Well Hatch");
                 MainManager.Instance.ClearTasks();
-                MainManager.Instance.AddTask(TaskBreakCurseSeal);
-                QueueDialogue("You", "The gate slammed shut! Lock the Iron Well Seal onto the rim—or ring the warning bell!", true, true, 3.2f);
+                MainManager.Instance.AddTask(TaskUnlockWell);
+                QueueDialogue("You", "The gate slammed shut! Unlock the Iron Well Hatch to free Mira's soul—or ring the warning bell!", true, true, 3.4f);
             }
             else
             {
@@ -273,27 +353,56 @@ namespace Ashgrove.Adaptive
             }
         }
 
-        private void BreakChaseCurse(bool sealedWell)
+        private void BreakChaseCurse(bool freedMira)
         {
             if (ChaseCurseBroken) return;
             ChaseCurseBroken = true;
-            WellSealed = sealedWell;
+            WellFreed = freedMira;
 
             if (bellClip != null && MainManager.Instance != null)
                 MainManager.Instance.PlayEffect(bellClip);
 
-            if (ScareEffectsController.Instance != null)
-                ScareEffectsController.Instance.TriggerSharpScare(0.55f, 0.45f, false, true);
+            if (freedMira)
+            {
+                // True Ending: Unlock & open the 3D well hatch, release Mira's soul, and pacify the Killer!
+                if (wellHatch != null)
+                {
+                    wellHatch.SetLocked(false, true);
+                    wellHatch.SetOpen(true, 1.15f, true);
+                    wellHatch.PlaySoulReleaseEffect();
+                    if (wellHatch.HatchInteractable != null)
+                        wellHatch.HatchInteractable.SetPromptText("Close Well Hatch");
+                }
 
-            // Briefly stun Mira so the player can sprint through the newly unlocked gate
-            if (adaptiveKiller != null)
-                adaptiveKiller.ApplyHeadStartDelay(sealedWell ? 3.2f : 2.6f);
+                if (killerObj != null)
+                    killerObj.SetActive(false);
+
+                if (PlayerBehaviorTracker.Instance != null && PlayerBehaviorTracker.Instance.Player != null)
+                {
+                    var pl = PlayerBehaviorTracker.Instance.Player;
+                    pl.SetDigitalGlitch(0f);
+                    pl.SetHorizontalShake(0f);
+                    pl.SetScanLineJitter(0f);
+                    pl.SetColorDrift(0f);
+                }
+
+                MainManager.Instance.StopMusic();
+            }
+            else
+            {
+                if (ScareEffectsController.Instance != null)
+                    ScareEffectsController.Instance.TriggerSharpScare(0.55f, 0.45f, false, true);
+
+                // Briefly stun Mira so the player can sprint through the newly unlocked gate
+                if (adaptiveKiller != null)
+                    adaptiveKiller.ApplyHeadStartDelay(2.6f);
+            }
 
             // Always disable vanilla TriggerSequences CarEscape so our softlock-free escape handler owns BOTH Ending A & Ending B
             if (vanillaCarEscape != null)
                 vanillaCarEscape.SetActive(false);
 
-            // Unlock & swing open the Village Gate (BinaryMovement.ForceOpen now always succeeds even if mid-animation!)
+            // Unlock & swing open the Village Gate (BinaryMovement.ForceOpen always succeeds even if mid-animation!)
             if (gateLeaf != null)
             {
                 gateLeaf.IsLocked = false;
@@ -314,8 +423,8 @@ namespace Ashgrove.Adaptive
             MainManager.Instance.ClearTasks();
             MainManager.Instance.AddTask(TaskRunToCar);
 
-            if (sealedWell)
-                QueueDialogue("You", "The Iron Seal locked over the well and the bell tolled—the gate is open! RUN TO THE CAR!", true, true, 3.0f);
+            if (freedMira)
+                QueueDialogue("You", "The padlock fell away and the hatch swung open... Mira's soul is finally free. The gate is open—I can go home.", true, true, 4.0f);
             else
                 QueueDialogue("You", "The bell shattered the lock on the gate! RUN TO THE CAR!", true, true, 2.8f);
         }
@@ -429,16 +538,16 @@ namespace Ashgrove.Adaptive
                 QueueDialogue("You", "Wait—please! My car died out on the road by the gate. I went to the post office to call for help, and a girl answered the phone.");
                 QueueDialogue("Thomas (behind door)", "...You answered that phone? God help you. Did she tell you to open the shed?");
                 QueueDialogue("You", "Yes. She gave me a code—0413. She said if I bring her doll to the well, she'll let me leave.");
-                QueueDialogue("Thomas (behind door)", "She's lying! If you put that doll on the well without sealing it, the gate slams shut and she won't let you out.");
+                QueueDialogue("Thomas (behind door)", "She's trapped! The Council bolted a heavy iron hatch over that well to lock her in the dark. If you just drop the doll and run, the gate slams shut.");
                 QueueDialogue("You", "Why is this happening? Who is Mira?");
                 QueueDialogue("Thomas (behind door)", "Three years ago, on April 14, a dark sedan tore through the fog and struck her by the gate. I saw it from my window—one shattered left headlight speeding back into the woods...");
                 QueueDialogue("You", "...Wait. My left headlight has been cracked for years. I... I don't remember hitting anything.");
-                QueueDialogue("Thomas (behind door)", "...No. That's why your car stopped right where it did. If you want to end this instead of running again, grab the crowbar and ledger page from the shed.");
-                QueueDialogue("Thomas (behind door)", "The Council Key is buried under a loose stone on Mira's unmarked 9th grave in the northwest graveyard—and the Iron Seal is inside the boarded Council house.");
+                QueueDialogue("Thomas (behind door)", "...No. That's why your car stopped right where it did. If you want to free her soul instead of running again, grab the crowbar and ledger page from the shed.");
+                QueueDialogue("Thomas (behind door)", "The Council Key is buried under a loose stone on Mira's unmarked 9th grave in the northwest graveyard—and the Well Hatch Key is locked inside the boarded Council house.");
             }
             else
             {
-                QueueDialogue("Thomas (behind door)", "Crowbar in the shed... Council Key under the 9th unmarked grave... Iron Seal inside the boarded Council house. Keep quiet.");
+                QueueDialogue("Thomas (behind door)", "Crowbar in the shed... Council Key under the 9th unmarked grave... Well Hatch Key inside the boarded Council house. Unlock the well and free her.");
             }
         }
 
@@ -465,9 +574,9 @@ namespace Ashgrove.Adaptive
             {
                 ShowPhysicalNote(
                     "<align=center><b>TORN PAGE FROM WARDEN'S LEDGER</b></align>\n\n" +
-                    "The Council locked the Iron Well Seal and the accident report inside their house and nailed the doorway shut from inside.\n\n" +
+                    "The Council padlocked the heavy iron hatch over the well, then locked the <b>Well Hatch Key</b> and the accident report inside their house and nailed the doorway shut from inside.\n\n" +
                     "Planks can be pried with the shed crowbar, but the iron door lock still needs the <b>Council Key</b>.\n\n" +
-                    "I buried the key under the loose stone beside <b>Mira's unmarked 9th grave</b> in the northwest graveyard—where we erased her name.",
+                    "I buried the Council Key under the loose stone beside <b>Mira's unmarked 9th grave</b> in the northwest graveyard—where we erased her name.",
                     "ShedNote",
                     "So the Council Key is hidden under the loose stone at the unmarked 9th grave in the northwest graveyard."
                 );
@@ -546,7 +655,7 @@ namespace Ashgrove.Adaptive
             var inter = boardedDoor.GetComponent<Interactable>();
             if (inter == null) return;
 
-            // Physical Council Protocol note & Iron Well Seal inside House_Abandoned (accessible once opened!)
+            // Physical Council Protocol note & Well Hatch Key inside House_Abandoned (accessible once opened!)
             Vector3 letterPos = hAband.TransformPoint(new Vector3(0.20f, 0.87f, 0.78f));
             GameObject councilLetter = CreatePaperNoteProp("CouncilLetter", letterPos, Quaternion.Euler(0f, hAband.eulerAngles.y + 8f, 0f), "Read Council Protocol");
             councilLetter.SetActive(false);
@@ -555,23 +664,25 @@ namespace Ashgrove.Adaptive
                 ShowPhysicalNote(
                     "<align=center><b>COUNCIL OF ASHGROVE — APRIL 15</b></align>\n\n" +
                     "Last night in the fog, a dark sedan struck young Mira at the village gate as she chased her doll. Skid marks and shattered headlight glass remain on the gravel.\n\n" +
-                    "Whoever drove that car panicked, threw her into the old well, and fled.\n\n" +
-                    "God forgive us—the fingernail scratches inside the stone rim mean <b>she was still alive</b> when the lid closed. We forged an <b>Iron Well Seal</b> to bind her spirit if the doll is ever returned. The driver's license plate matches the car still broken down on the road.",
+                    "Whoever drove that car panicked, hid her in the old well, and fled.\n\n" +
+                    "God forgive us—the fingernail scratches inside the stone rim mean <b>she was still alive</b> when the lid closed. Out of terror we padlocked an iron hatch over the well and hid the <b>Well Hatch Key</b> here, trapping her spirit in the dark. Only returning her doll and unlocking the well hatch can finally set her soul free.",
                     "CouncilLetter",
-                    "...It was my car. I hit her in the fog and hid her in the well. I have to take the Iron Well Seal and end this."
+                    "...It was my car. I hit her in the fog and hid her in the well. I have to take the Well Hatch Key, return her doll, and open the well to free her."
                 );
             });
 
-            Vector3 sealPos = hAband.TransformPoint(new Vector3(0.45f, 0.92f, 0.85f));
-            GameObject sealPickup = CreateSimpleProp("IronWellSeal", sealPos, new Vector3(0.32f, 0.14f, 0.32f), new Color(0.55f, 0.56f, 0.62f), "Take Iron Well Seal");
-            sealPickup.SetActive(false);
-            sealPickup.GetComponent<Interactable>().SetOverrideAction(() =>
+            Vector3 keyPos = hAband.TransformPoint(new Vector3(0.45f, 0.89f, 0.85f));
+            GameObject wellKeyPickup = CreateSimpleProp("WellHatchKey", keyPos, new Vector3(0.28f, 0.04f, 0.10f), new Color(0.76f, 0.64f, 0.34f), "Take Well Hatch Key");
+            wellKeyPickup.SetActive(false);
+            wellKeyPickup.GetComponent<Interactable>().SetOverrideAction(() =>
             {
-                MainManager.Instance.AddItem(ItemWellSeal);
+                MainManager.Instance.AddItem(ItemWellHatchKey);
                 MainManager.Instance.RemoveTask(TaskCouncilHouse);
                 if (itemClip != null) MainManager.Instance.PlayEffect(itemClip);
-                QueueDialogue("You", "I have the Iron Well Seal. Now bring the doll to the well—and seal it shut!");
-                Destroy(sealPickup);
+                if (wellHatch != null && wellHatch.HatchInteractable != null)
+                    wellHatch.HatchInteractable.SetPromptText(DollPlacedOnWell ? "Unlock & Open Well Hatch" : "Well Hatch (Return Doll First)");
+                QueueDialogue("You", "I found the heavy iron Well Hatch Key. Now return Mira's doll to the well and unlock the hatch to free her soul!");
+                Destroy(wellKeyPickup);
             });
 
             inter.SetPromptText("Boarded Council Door");
@@ -620,7 +731,7 @@ namespace Ashgrove.Adaptive
                 OpenAbandonedDoorwaySafely(hAband);
                 boardedDoor.gameObject.SetActive(false);
                 councilLetter.SetActive(true);
-                sealPickup.SetActive(true);
+                wellKeyPickup.SetActive(true);
 
                 QueueDialogue("You", "The Council Key turned—the doorway is open! Step inside and check the candlelit table.");
             });
@@ -693,19 +804,46 @@ namespace Ashgrove.Adaptive
             AddWallCol("Wall_South_Right", new Vector3(2.60f, 1.4f, -2.90f), new Vector3(2.8f, 2.8f, 0.25f));
         }
 
-        // ------------------------------------------------------------------ Act IV: Well Seal & Warning Bell
+        // ------------------------------------------------------------------ Act IV: 3D Well Hatch & Warning Bell
         private void SetupWellSealAndWarningBell()
         {
-            if (itemsRoot != null)
+            if (wellHatch != null && wellHatch.HatchInteractable != null)
             {
-                // Positioned cleanly on the enlarged Well stone rim
-                wellSealSpot = CreateSimpleProp("WellSealSpot", new Vector3(0f, 1.02f, -1.32f), new Vector3(0.55f, 0.22f, 0.55f), new Color(0.58f, 0.60f, 0.68f), "Seal the Well");
-                wellSealSpot.SetActive(false);
-                wellSealSpot.GetComponent<Interactable>().SetOverrideAction(() =>
+                var hatchInter = wellHatch.HatchInteractable;
+                hatchInter.SetPromptText("Locked Well Hatch");
+                hatchInter.SetOverrideAction(() =>
                 {
-                    if (!DollPlacedOnWell || ChaseCurseBroken) return;
-                    wellSealSpot.SetActive(false);
-                    BreakChaseCurse(true);
+                    if (wellHatch.IsAnimating) return;
+
+                    // Once unlocked in True Ending, the player can freely open & close the hinged hatch like a trapdoor!
+                    if (!wellHatch.IsLocked)
+                    {
+                        wellHatch.ToggleOpen(0.85f);
+                        hatchInter.SetPromptText(wellHatch.IsOpen ? "Close Well Hatch" : "Open Well Hatch");
+                        return;
+                    }
+
+                    bool hasWellKey = MainManager.Instance != null && MainManager.Instance.HasItem(ItemWellHatchKey);
+
+                    // Act IV True Ending trigger: Doll placed + Well Hatch Key -> unlock & swing open to free Mira!
+                    if (DollPlacedOnWell && !ChaseCurseBroken && hasWellKey)
+                    {
+                        BreakChaseCurse(true);
+                        return;
+                    }
+
+                    if (!hasWellKey)
+                    {
+                        QueueDialogue("You", "A heavy iron-bound hatch padlocked shut over the well. Deep scratch marks line the stone underneath—I need the Well Hatch Key.");
+                    }
+                    else if (!DollPlacedOnWell)
+                    {
+                        QueueDialogue("You", "The Well Hatch Key fits this padlock, but Mira is still bound to her doll. I should place her doll on the rim first, then open the well.");
+                    }
+                    else
+                    {
+                        QueueDialogue("You", "The padlock is rusted tight—I need the Well Hatch Key from the Council house to open it.");
+                    }
                 });
             }
 
@@ -766,12 +904,12 @@ namespace Ashgrove.Adaptive
 
             string title = isTrueEnding ? "Dawn Over Ashgrove" : "You Left Ashgrove";
             string description = isTrueEnding
-                ? "The iron seal held. Behind you, the village bell tolled one final time as the fog broke apart.\n\n" +
-                  "You finally faced what you did on April 14—the skid marks, the well, and the girl you hid in the dark.\n\n" +
-                  "In the rearview mirror, Ashgrove stood empty. All the way until sunrise, the phone on the passenger seat never rang again."
+                ? "The rusted padlock fell away and the iron hatch swung wide open. A pale light rose from the dark well as the village bell tolled one final time.\n\n" +
+                  "You finally faced what you did on April 14—the skid marks, the well, and the girl locked in the dark—and gave Mira back her peace.\n\n" +
+                  "In the rearview mirror, the fog broke apart over an empty Ashgrove. All the way until sunrise, the phone on the passenger seat never rang again."
                 : "The engine roared to life on the first try. You drove until the sky turned grey and never once looked in the mirror.\n\n" +
-                  "You escaped the village—just like you did on April 14—without ever facing what sleeps beneath the well.\n\n" +
-                  "And some nights your phone still rings, and a wet little voice asks when you are coming back.";
+                  "You escaped the village—just like you did on April 14—leaving the heavy iron hatch bolted shut over the well.\n\n" +
+                  "And some nights your phone still rings, and a wet little voice asks why you never opened the lid.";
 
             MainManager.Instance.AddTrigger(new Trigger
             {

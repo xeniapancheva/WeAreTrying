@@ -118,8 +118,8 @@ namespace Ashgrove.Adaptive
                     MainManager.Instance.AddItem(ExpandedStoryController.ItemCouncilKey);
                 if (!MainManager.Instance.HasItem(ExpandedStoryController.ItemLocket))
                     MainManager.Instance.AddItem(ExpandedStoryController.ItemLocket);
-                if (!MainManager.Instance.HasItem(ExpandedStoryController.ItemWellSeal))
-                    MainManager.Instance.AddItem(ExpandedStoryController.ItemWellSeal);
+                if (!MainManager.Instance.HasItem(ExpandedStoryController.ItemWellHatchKey))
+                    MainManager.Instance.AddItem(ExpandedStoryController.ItemWellHatchKey);
                 player.SetPosition(new Vector3(0f, 0.1f, -4.5f));
             }
         }
@@ -162,7 +162,7 @@ namespace Ashgrove.Adaptive
                 $"    Last: {director?.LastActionDescription} (LostTimer={tracker.TimeSinceTaskProgress:0}s / {director?.LostThresholdSeconds:0}s)\n" +
                 $"<color=#ffb703>M6 [Memory & DDA]:</color> Deaths={RunMemoryState.DeathCount} | LastDeath={RunMemoryState.LastDeathZone} | -{runMemory?.ActiveDdaSpeedPenalty:0.00} spd\n" +
                 $"    {runMemory?.StatusNote}\n" +
-                $"<color=#a8dadc>Story:</color> Thomas={story?.ThomasSpoken} | AbandOpen={story?.AbandonedOpened} | WellSealed={story?.WellSealed}\n" +
+                $"<color=#a8dadc>Story:</color> Thomas={story?.ThomasSpoken} | AbandOpen={story?.AbandonedOpened} | WellFreed={story?.WellFreed}\n" +
                 $"<color=#999999>Demo Keys: [F5] Square+15s Lost | [F6] Keypad | [F7] Spawn FSM | [F8] Doll+Gate | [F9] Deaths+1 | [F10] True End Items</color>";
 
             GUI.Label(new Rect(panel.x + 10, panel.y + 8, panel.width - 20, panel.height - 16), info, textStyle);

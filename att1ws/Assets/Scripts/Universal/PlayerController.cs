@@ -119,7 +119,7 @@ public class PlayerController : MonoBehaviour
     private float crouchCamHeight = 0.9f;
     private float crouchProgress = 0f;
 
-    private float jumpStrength = 6f;
+    private float jumpStrength = 3.8f;
     private float gravity = -12f;
     private float groundGravity = -2f;
 

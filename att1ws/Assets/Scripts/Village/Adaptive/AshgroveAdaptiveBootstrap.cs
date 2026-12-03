@@ -88,7 +88,7 @@ namespace Ashgrove.Adaptive
             brightness.SetupInPauseMenu();
 
             var dresser = root.AddComponent<VillageAtmosphereDresser>();
-            dresser.ApplyDressing(env, lightRoot, houses, mainManager, windAmbienceClip);
+            dresser.ApplyDressing(env, lightRoot, houses, mainManager, windAmbienceClip, openDoorClip, itemClip);
 
             // 1. Mechanic 1 (Simple): Echo of Footsteps in the Fog
             var m1NoiseFog = root.AddComponent<NoiseFogAdapter>();
@@ -157,7 +157,7 @@ namespace Ashgrove.Adaptive
                 cameBackClip
             );
 
-            // Expanded 4-Act Variant B Story Controller (5 physical notes + Graveyard->Council chain + Bell/Seal chase condition)
+            // Expanded 4-Act Variant B Story Controller (5 physical notes + Graveyard->Council->Well Hatch Key + Mira climb-out)
             Transform carT = env != null ? env.Find("Car") : null;
             var story = root.AddComponent<ExpandedStoryController>();
             story.Configure(
@@ -172,6 +172,7 @@ namespace Ashgrove.Adaptive
                 m2Gaze,
                 gateLeaf,
                 dresser.WarningBellObject,
+                dresser.WellHatch,
                 breathingClip,
                 bellClip,
                 itemClip,
