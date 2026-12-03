@@ -69,12 +69,6 @@ namespace Ashgrove.Adaptive
         public void MarkRitualCompleted()
         {
             ritualCompleted = true;
-            if (gateLeaf != null)
-                gateLeaf.IsLocked = false;
-
-            // Closed-gate fairness compensation when final chase begins
-            if (gateLeaf != null && !gateLeaf.IsOpened && adaptiveKiller != null)
-                adaptiveKiller.ApplyHeadStartDelay(closedGateHeadStartSeconds);
 
             // Keep gate beacon lamp lit if DDA is active
             if (GateBeaconProtected && gateLamp != null)

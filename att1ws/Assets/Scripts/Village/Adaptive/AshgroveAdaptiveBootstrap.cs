@@ -61,6 +61,7 @@ namespace Ashgrove.Adaptive
 
             GameObject roadFigure = apparitions != null && apparitions.Find("RoadFigure") != null ? apparitions.Find("RoadFigure").gameObject : null;
             GameObject alleyFigure = apparitions != null && apparitions.Find("AlleyFigure") != null ? apparitions.Find("AlleyFigure").gameObject : null;
+            GameObject phoneFigure = apparitions != null && apparitions.Find("PhoneFigure") != null ? apparitions.Find("PhoneFigure").gameObject : null;
 
             // Resolve already-loaded AudioClips from the Village scene (with Editor fallback)
             AudioClip lampFlickerClip = FindAudioClip("SFX_LampFlicker");
@@ -74,10 +75,20 @@ namespace Ashgrove.Adaptive
             AudioClip itemClip = FindAudioClip("Item");
             AudioClip openDoorClip = FindAudioClip("OpenDoor");
             AudioClip carEscapeClip = FindAudioClip("SFX_CarEscape");
+            AudioClip paperClip = FindAudioClip("Paper");
+            AudioClip jumpscareHitClip = FindAudioClip("SFX_JumpscareHit");
+            AudioClip droneStingClip = FindAudioClip("SFX_DroneSting");
+            AudioClip windAmbienceClip = FindAudioClip("WindAmbience");
 
-            // 0. Core Telemetry
+            // 0. Core Telemetry + Brightness Slider + Atmosphere Dressing (scary well, furnished interiors, clean wind ambience)
             var tracker = root.AddComponent<PlayerBehaviorTracker>();
             tracker.Initialize(mainManager.Player);
+
+            var brightness = root.AddComponent<BrightnessSettingsController>();
+            brightness.SetupInPauseMenu();
+
+            var dresser = root.AddComponent<VillageAtmosphereDresser>();
+            dresser.ApplyDressing(env, lightRoot, houses, mainManager, windAmbienceClip);
 
             // 1. Mechanic 1 (Simple): Echo of Footsteps in the Fog
             var m1NoiseFog = root.AddComponent<NoiseFogAdapter>();
@@ -93,7 +104,7 @@ namespace Ashgrove.Adaptive
             var m2Gaze = root.AddComponent<GazeGlitchAdapter>();
             m2Gaze.Configure(gazeTargets, shortGlitchClip, whisperClip);
 
-            // 3. Mechanic 3 (Simple): Nervous Lockpicking
+            // 3. Mechanic 3 (Simple): Nervous Lockpicking (1st wrong code -> Mira jumpscare beside keypad)
             var m3Keypad = root.AddComponent<KeypadStressAdapter>();
             m3Keypad.Configure(
                 keypadT != null ? keypadT.GetComponent<FourDigitKeypad>() : null,
@@ -114,10 +125,15 @@ namespace Ashgrove.Adaptive
                 m4KillerFsm.Configure(tvStaticClip);
             }
 
+            // Visceral Jumpscare Enhancer (Phone, Keypad, Graveyard, Killer catch)
+            var scares = root.AddComponent<ScareEffectsController>();
+            scares.Configure(phoneFigure, baseKiller, jumpscareHitClip, droneStingClip, tvStaticClip, whisperClip);
+
             // 5. Mechanic 5 (Complex): The Village That Remembers (Utility AI Director)
+            BinaryMovement gateLeaf = gateLeafT != null ? gateLeafT.GetComponent<BinaryMovement>() : null;
             var m5Director = root.AddComponent<UtilityVillageDirector>();
             m5Director.Configure(
-                gateLeafT != null ? gateLeafT.GetComponent<BinaryMovement>() : null,
+                gateLeaf,
                 wardenDoorT != null ? wardenDoorT.GetComponent<BinaryMovement>() : null,
                 wardenShutterT != null ? wardenShutterT.GetComponent<BinaryMovement>() : null,
                 bellT != null ? bellT.GetComponent<AudioSource>() : null,
@@ -134,34 +150,66 @@ namespace Ashgrove.Adaptive
             m6Memory.Configure(
                 baseKiller,
                 m4KillerFsm,
-                gateLeafT != null ? gateLeafT.GetComponent<BinaryMovement>() : null,
+                gateLeaf,
                 gateLampT != null ? gateLampT.GetComponentInChildren<LightFlicker>(true) : null,
                 roadFigure,
                 bringBackClip,
                 cameBackClip
             );
 
-            // Expanded 4-Act Story Controller
+            // Expanded 4-Act Variant B Story Controller (5 physical notes + Graveyard->Council chain + Bell/Seal chase condition)
+            Transform carT = env != null ? env.Find("Car") : null;
             var story = root.AddComponent<ExpandedStoryController>();
             story.Configure(
                 houses,
                 items,
                 apparitions,
+                mech,
+                carT != null ? carT.gameObject : null,
                 killerT != null ? killerT.gameObject : null,
                 m4KillerFsm,
                 m6Memory,
                 m2Gaze,
+                gateLeaf,
+                dresser.WarningBellObject,
                 breathingClip,
                 bellClip,
                 itemClip,
                 openDoorClip,
                 whisperClip,
-                carEscapeClip
+                carEscapeClip,
+                paperClip
             );
 
             // Live Debug HUD (F3) & Demo Hotkeys (F5-F10)
             var hud = root.AddComponent<AdaptiveDebugHUD>();
             hud.Configure(m1NoiseFog, m2Gaze, m3Keypad, m4KillerFsm, m5Director, m6Memory, story, roadFigure);
+
+            // Update UI hints for LMB note closing and keypad without OK button
+            UpdateUiHintsAndKeypad(keypadT);
+        }
+
+        private static void UpdateUiHintsAndKeypad(Transform keypadT)
+        {
+            // Hide Submit (OK) button immediately on keypad even before it is enabled
+            if (keypadT != null)
+            {
+                Transform submitBtn = keypadT.Find("Buttons/Submit");
+                if (submitBtn != null)
+                    submitBtn.gameObject.SetActive(false);
+            }
+
+            // Update NoticeScreen close hint to LMB
+            GameObject canvas = GameObject.Find("Canvas");
+            if (canvas != null)
+            {
+                Transform closeHint = canvas.transform.Find("NoticeScreen/CloseHint");
+                if (closeHint != null)
+                {
+                    var tmp = closeHint.GetComponent<TMPro.TextMeshProUGUI>();
+                    if (tmp != null) tmp.text = "[LMB] Close";
+                }
+            }
         }
 
         private static void AddGazeTarget(GameObject go, bool isStatic, List<ApparitionGazeTarget> list)

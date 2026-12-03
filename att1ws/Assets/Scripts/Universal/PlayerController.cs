@@ -129,6 +129,7 @@ public class PlayerController : MonoBehaviour
     public PlayerCanDo CanDo = new PlayerCanDo();
 
     public bool isCrouched { get; private set; } = false;
+    public float MovementSpeedMultiplier { get; set; } = 1f;
     public PlayerState CurrentState => state;
     public Transform PlayerCamera => playerCam;
     public Transform PlayerHold => playerHold;
@@ -298,7 +299,8 @@ public class PlayerController : MonoBehaviour
     {
         if (CanDo.Move)
         {
-            curSpeed = Mathf.Lerp((state == PlayerState.Sprint ? sprintSpeed : walkSpeed), crouchSpeed, crouchProgress);
+            float baseMoveSpeed = (state == PlayerState.Sprint && MovementSpeedMultiplier >= 0.99f) ? sprintSpeed : walkSpeed;
+            curSpeed = Mathf.Lerp(baseMoveSpeed, crouchSpeed, crouchProgress) * MovementSpeedMultiplier;
 
             Quaternion yRot = Quaternion.Euler(0f, playerCam.eulerAngles.y, 0f);
             Vector3 camForward = yRot * Vector3.forward;

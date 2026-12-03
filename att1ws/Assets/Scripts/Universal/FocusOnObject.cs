@@ -33,6 +33,11 @@ public class FocusOnObject : MonoBehaviour
 
     private bool focused = false;
     private bool transitioning = false;
+    private float focusReadyTime = 0f;
+    private bool sawDialogueWhileFocused = false;
+
+    public bool IsFocused => focused;
+    public bool IsTransitioning => transitioning;
 
     private void Awake()
     {
@@ -58,7 +63,36 @@ public class FocusOnObject : MonoBehaviour
 
     private void Update()
     {
-        if (returnAction.WasPressedThisFrame() && !transitioning && focused && focusCamera.activeSelf)
+        if (transitioning || !focused || !focusCamera.activeSelf) return;
+
+        // For notes/readables (enableMouse == false, e.g. Diary):
+        // Space advances lines via MainManager; once all dialogue lines finish, auto-close smoothly!
+        if (!enableMouse)
+        {
+            if (MainManager.Instance != null && MainManager.Instance.IsExecutingTriggers)
+            {
+                sawDialogueWhileFocused = true;
+            }
+            else if (sawDialogueWhileFocused && Time.time - focusReadyTime > 0.35f)
+            {
+                sawDialogueWhileFocused = false;
+                FocusOff();
+                return;
+            }
+
+            // Emergency Escape exit only (no mouse click closing)
+            bool escPressed = Keyboard.current != null && Keyboard.current.escapeKey.wasPressedThisFrame;
+            if (escPressed && Time.time - focusReadyTime > 0.25f)
+            {
+                MainManager.Instance?.CancelActiveDialogue();
+                sawDialogueWhileFocused = false;
+                FocusOff();
+            }
+            return;
+        }
+
+        // For interactive focused objects with mouse cursor (e.g. Keypad): RMB / Esc exits
+        if (returnAction.WasPressedThisFrame())
             FocusOff();
     }
 
@@ -119,6 +153,8 @@ public class FocusOnObject : MonoBehaviour
 
         if (focused)
         {
+            focusReadyTime = Time.time;
+            sawDialogueWhileFocused = false;
             focusOnEvent.Invoke();
             MainManager.Instance.BlockPause(true);
 

@@ -6,16 +6,16 @@ namespace Ashgrove.Adaptive
     /// <summary>
     /// Mechanic 3 (Simple): "Nervous Lockpicking".
     /// Monitors wrong code entries on the shed keypad (FourDigitKeypad).
-    /// 2+ mistakes flicker the shed door lamp, temporarily lock/glitch the keypad, and play whispers behind the player.
-    /// 3+ mistakes materialize an apparition silhouette at the alley entrance behind the player.
+    /// Immediately on the 1st wrong code: flickers the shed door lamp, glitches/locks the keypad briefly,
+    /// exits zoomed focus if needed, and spawns Mira right beside the keypad in the player's field of view!
     /// </summary>
     public class KeypadStressAdapter : MonoBehaviour
     {
         [Header("Thresholds")]
-        [SerializeField] private int stressThreshold = 2;
-        [SerializeField] private int apparitionThreshold = 3;
-        [SerializeField] private float lockoutSeconds = 4.5f;
-        [SerializeField] private float apparitionDuration = 3.5f;
+        [SerializeField] private int stressThreshold = 1;
+        [SerializeField] private int apparitionThreshold = 1;
+        [SerializeField] private float lockoutSeconds = 3.5f;
+        [SerializeField] private float apparitionDuration = 3.2f;
 
         public int WrongAttempts { get; private set; }
         public bool IsLockedOut => keypad != null && keypad.IsTemporarilyLocked;
@@ -25,7 +25,7 @@ namespace Ashgrove.Adaptive
         private GameObject alleyFigure;
         private AudioClip lampFlickerClip;
         private AudioClip whisperClip;
-        private AudioSource behindSource;
+        private AudioSource sideSource;
         private Coroutine apparitionRoutine;
 
         public void Configure(FourDigitKeypad kp, LightFlicker doorLamp, GameObject figure, AudioClip flickerClip, AudioClip whispers)
@@ -48,15 +48,15 @@ namespace Ashgrove.Adaptive
                 keypad.OnCorrectAttempt += HandleCorrectAttempt;
             }
 
-            if (behindSource == null)
+            if (sideSource == null)
             {
-                var go = new GameObject("KeypadBehindWhisper");
+                var go = new GameObject("KeypadSideWhisper");
                 go.transform.SetParent(transform, false);
-                go.transform.position = new Vector3(8.5f, 1.5f, 23.8f);
-                behindSource = go.AddComponent<AudioSource>();
-                behindSource.spatialBlend = 0.85f;
-                behindSource.maxDistance = 22f;
-                behindSource.playOnAwake = false;
+                go.transform.position = new Vector3(13.95f, 1.5f, 20.15f);
+                sideSource = go.AddComponent<AudioSource>();
+                sideSource.spatialBlend = 0.85f;
+                sideSource.maxDistance = 20f;
+                sideSource.playOnAwake = false;
             }
         }
 
@@ -75,7 +75,7 @@ namespace Ashgrove.Adaptive
             if (count < stressThreshold) return;
 
             if (shedDoorLamp != null)
-                shedDoorLamp.FlickerBurst(2.2f);
+                shedDoorLamp.FlickerBurst(2.4f);
 
             if (lampFlickerClip != null && MainManager.Instance != null)
                 MainManager.Instance.PlayEffect(lampFlickerClip);
@@ -83,15 +83,13 @@ namespace Ashgrove.Adaptive
             if (keypad != null)
                 keypad.LockTemporarily(lockoutSeconds);
 
-            if (behindSource != null && whisperClip != null)
-                behindSource.PlayOneShot(whisperClip, 0.9f);
-
-            StartCoroutine(BriefGlitchPulse());
+            if (sideSource != null && whisperClip != null)
+                sideSource.PlayOneShot(whisperClip, 1.0f);
 
             if (count >= apparitionThreshold && alleyFigure != null)
             {
                 if (apparitionRoutine != null) StopCoroutine(apparitionRoutine);
-                apparitionRoutine = StartCoroutine(ShowAlleySilhouette());
+                apparitionRoutine = StartCoroutine(ShowMiraBesideKeypad());
             }
         }
 
@@ -107,21 +105,29 @@ namespace Ashgrove.Adaptive
                 alleyFigure.SetActive(false);
         }
 
-        private IEnumerator BriefGlitchPulse()
+        private IEnumerator ShowMiraBesideKeypad()
         {
-            var player = PlayerBehaviorTracker.Instance != null ? PlayerBehaviorTracker.Instance.Player : null;
-            if (player == null) yield break;
-
-            player.SetScanLineJitter(0.25f);
-            yield return new WaitForSeconds(0.55f);
-            if (MainManager.Instance != null && !MainManager.Instance.IsExecutingTriggers)
-                player.SetScanLineJitter(0f);
-        }
-
-        private IEnumerator ShowAlleySilhouette()
-        {
-            alleyFigure.transform.position = new Vector3(7.4f, 0.05f, 24.2f);
+            // Place Mira right beside the keypad (south corner of the shed wall, directly in front-right view of the player)
+            Vector3 besideKeypadPos = new Vector3(13.95f, 0.05f, 20.15f);
+            alleyFigure.transform.position = besideKeypadPos;
             alleyFigure.SetActive(true);
+
+            // Pull out of zoomed keypad view so the player immediately sees Mira right beside the keypad!
+            if (keypad != null && keypad.FocusController != null && keypad.FocusController.IsFocused)
+                keypad.FocusController.FocusOff();
+
+            // Wait a tiny beat for camera pull-back to reveal Mira, then hit with a sharp full jumpscare!
+            yield return new WaitForSeconds(0.22f);
+
+            var player = PlayerBehaviorTracker.Instance != null ? PlayerBehaviorTracker.Instance.Player : null;
+            Transform head = alleyFigure.transform.Find("Head");
+            Vector3 lookPos = head != null ? head.position : besideKeypadPos + Vector3.up * 1.65f;
+            if (player != null)
+                player.LookAt(lookPos, 0.16f);
+
+            if (ScareEffectsController.Instance != null)
+                ScareEffectsController.Instance.TriggerSharpScare(0.95f, 0.72f, true, false);
+
             yield return new WaitForSeconds(apparitionDuration);
             if (alleyFigure != null)
                 alleyFigure.SetActive(false);

@@ -114,6 +114,8 @@ namespace Ashgrove.Adaptive
             {
                 if (!MainManager.Instance.HasItem(ExpandedStoryController.ItemCrowbar))
                     MainManager.Instance.AddItem(ExpandedStoryController.ItemCrowbar);
+                if (!MainManager.Instance.HasItem(ExpandedStoryController.ItemCouncilKey))
+                    MainManager.Instance.AddItem(ExpandedStoryController.ItemCouncilKey);
                 if (!MainManager.Instance.HasItem(ExpandedStoryController.ItemLocket))
                     MainManager.Instance.AddItem(ExpandedStoryController.ItemLocket);
                 if (!MainManager.Instance.HasItem(ExpandedStoryController.ItemWellSeal))

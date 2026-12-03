@@ -20,7 +20,7 @@ namespace Ashgrove.Adaptive
     {
         [Header("Timing & Thresholds")]
         [SerializeField] private float evaluationInterval = 2.0f;
-        [SerializeField] private float directorCooldownSeconds = 14.0f;
+        [SerializeField] private float directorCooldownSeconds = 24.0f;
         [SerializeField] private float lostThresholdSeconds = 45.0f;
         [SerializeField] private float minUtilityToAct = 0.60f;
 
@@ -240,10 +240,9 @@ namespace Ashgrove.Adaptive
 
         private IEnumerator DipLitWindowsRoutine()
         {
+            // Subtle silent power dip in village windows (no misleading 2D whisper when Mira isn't nearby!)
             litWindowsRoot.SetActive(false);
-            if (whisperClip != null && MainManager.Instance != null)
-                MainManager.Instance.PlayEffect(whisperClip);
-            yield return new WaitForSeconds(0.35f);
+            yield return new WaitForSeconds(0.32f);
             if (PlayerBehaviorTracker.Instance == null || !PlayerBehaviorTracker.Instance.IsFinalChaseActive)
                 litWindowsRoot.SetActive(true);
         }

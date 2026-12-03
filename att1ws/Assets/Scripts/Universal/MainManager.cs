@@ -16,6 +16,7 @@ public class GameData
     public float masterVolume;
     public float musicVolume;
     public float effectsVolume;
+    public float brightness = 1.22f;
     public string savedScene;
 }
 
@@ -108,6 +109,8 @@ public class MainManager : MonoBehaviour
     private bool pauseInput;
     private bool returnInput;
     private bool skipInput;
+    private bool cancelCurrentDialogue;
+    private bool isShowingNoteCanvas;
 
     private List<Trigger> triggers = new List<Trigger>();
     private List<string> inventory = new List<string>();
@@ -137,6 +140,13 @@ public class MainManager : MonoBehaviour
         audioMixer.SetFloat("MasterVolume", ToDb(Data.masterVolume));
         audioMixer.SetFloat("MusicVolume", ToDb(Data.musicVolume));
         audioMixer.SetFloat("EffectsVolume", ToDb(Data.effectsVolume));
+        ApplyBrightness(Data.brightness);
+
+        if (tasksPrompt != null)
+        {
+            tasksPrompt.enableAutoSizing = false;
+            tasksPrompt.fontSize = 15f;
+        }
 
         writingEffectsPlayer.clip = writingEffect;
         buttonEffectsPlayer.ignoreListenerPause = true;
@@ -174,7 +184,21 @@ public class MainManager : MonoBehaviour
     {
         pauseInput = pauseAction.WasPressedThisFrame();
         returnInput = returnAction.WasPressedThisFrame();
-        skipInput = skipAction.WasPressedThisFrame();
+        // Left mouse click (or Enter) advances dialogue / note lines
+        bool leftClick = Mouse.current != null && Mouse.current.leftButton.wasPressedThisFrame;
+        bool enterPressed = Keyboard.current != null && (Keyboard.current.enterKey.wasPressedThisFrame || Keyboard.current.numpadEnterKey.wasPressedThisFrame);
+        skipInput = leftClick || enterPressed;
+    }
+
+    public void CancelActiveDialogue()
+    {
+        cancelCurrentDialogue = true;
+        // Remove any immediately queued Dialogue triggers (e.g. remaining Diary lines when note is closed)
+        for (int i = triggers.Count - 1; i >= 0; i--)
+        {
+            if (triggers[i].triggerType == TriggerType.DisplayDialogue)
+                triggers.RemoveAt(i);
+        }
     }
 
     private void CheckPause()
@@ -277,6 +301,24 @@ public class MainManager : MonoBehaviour
         SaveData();
     }
 
+    public void SaveBrightness(float brightness)
+    {
+        Data.brightness = Mathf.Clamp(brightness, 0.7f, 1.9f);
+        ApplyBrightness(Data.brightness);
+        SaveData();
+    }
+
+    public void ApplyBrightness(float brightness)
+    {
+        float clamped = Mathf.Clamp(brightness, 0.7f, 1.9f);
+        var mats = Resources.FindObjectsOfTypeAll<Material>();
+        for (int i = 0; i < mats.Length; i++)
+        {
+            if (mats[i] != null && mats[i].shader != null && mats[i].shader.name == "PS1/GameView")
+                mats[i].SetFloat("_Brightness", clamped);
+        }
+    }
+
     private float ToDb(float volume) => volume <= 0.0001f ? -80f : 20f * Mathf.Log10(volume);
 
     public void GetData()
@@ -285,6 +327,7 @@ public class MainManager : MonoBehaviour
         Data.masterVolume = PlayerPrefs.GetFloat("MasterVolume", 1f);
         Data.musicVolume = PlayerPrefs.GetFloat("MusicVolume", 1f);
         Data.effectsVolume = PlayerPrefs.GetFloat("EffectsVolume", 1f);
+        Data.brightness = PlayerPrefs.GetFloat("Brightness", 1.22f);
         Data.savedScene = PlayerPrefs.GetString("SavedScene", "");
         Data.language = PlayerPrefs.GetInt("Language", 0);
     }
@@ -295,6 +338,7 @@ public class MainManager : MonoBehaviour
         PlayerPrefs.SetFloat("MasterVolume", Data.masterVolume);
         PlayerPrefs.SetFloat("MusicVolume", Data.musicVolume);
         PlayerPrefs.SetFloat("EffectsVolume", Data.effectsVolume);
+        PlayerPrefs.SetFloat("Brightness", Data.brightness);
         PlayerPrefs.SetString("SavedScene", Data.savedScene);
         PlayerPrefs.SetInt("Language", Data.language);
 
@@ -319,6 +363,12 @@ public class MainManager : MonoBehaviour
     public void SetPrompt(string prompt, Color color, bool sub, bool flash)
     {
         prompt = Translate(prompt);
+        if (!string.IsNullOrEmpty(prompt))
+        {
+            if (prompt == "[RMB] Back") prompt = "[LMB] Next Line";
+            if (prompt.Contains("[Enter] Confirm"))
+                prompt = prompt.Replace("[Enter] Confirm    ", "").Replace("[Enter] Confirm", "");
+        }
 
         if (sub)
         {
@@ -336,8 +386,18 @@ public class MainManager : MonoBehaviour
         }
     }
 
+    private static string ShortenTaskText(string s)
+    {
+        if (string.IsNullOrEmpty(s)) return s;
+        if (s == "Open the shed behind the post office (code 0413)") return "Shed code: 0413";
+        if (s == "Find the post office key (warden's house)") return "Post office key (warden's house)";
+        if (s == "Use the telephone at the post office") return "Use post office telephone";
+        return s;
+    }
+
     public void AddTask(string s)
     {
+        s = ShortenTaskText(s);
         if (!tasks.Contains(s))
             tasks.Add(s);
         UpdateTask();
@@ -346,6 +406,7 @@ public class MainManager : MonoBehaviour
 
     public void RemoveTask(string s)
     {
+        s = ShortenTaskText(s);
         tasks.Remove(s);
         UpdateTask();
         OnTaskChanged?.Invoke(s, false);
@@ -425,7 +486,6 @@ public class MainManager : MonoBehaviour
 
     private IEnumerator ExecuteTriggers()
     {
-        BlockPlayer(true);
         IsExecutingTriggers = true;
 
         while (triggers.Count > 0)
@@ -467,9 +527,7 @@ public class MainManager : MonoBehaviour
                     break;
 
                 case TriggerType.Wait:
-                    if (trig.waitFlash) BlockPlayer(false);
                     yield return new WaitForSeconds(trig.waitLength);
-                    if (trig.waitFlash) BlockPlayer(true);
                     break;
 
                 case TriggerType.DisplayPrompt:
@@ -542,9 +600,11 @@ public class MainManager : MonoBehaviour
                     break;
 
                 case TriggerType.JumpscareAt:
+                    BlockPlayer(true);
                     player.LookAt(trig.jumpscareAtObject.position, trig.jumpscareAtLength);
                     PlayEffect(trig.jumpscareAtEffect);
                     yield return new WaitForSeconds(trig.jumpscareAtLength);
+                    BlockPlayer(false);
                     break;
 
                 case TriggerType.DisplayCanvas:
@@ -576,6 +636,7 @@ public class MainManager : MonoBehaviour
                     break;
 
                 case TriggerType.LoadScene:
+                    BlockPlayer(true);
                     yield return StartCoroutine(
                         LoadScene(
                             trig.loadSceneScene,
@@ -583,15 +644,18 @@ public class MainManager : MonoBehaviour
                             trig.loadSceneSave
                         )
                     );
+                    BlockPlayer(false);
                     break;
 
                 case TriggerType.DisplayEnding:
+                    BlockPlayer(true);
                     yield return StartCoroutine(
                         DisplayEnding(
                             trig.displayEndingTitle,
                             trig.displayEndingDescription
                         )
                     );
+                    BlockPlayer(false);
                     break;
 
                 case TriggerType.GlitchEffect:
@@ -630,13 +694,16 @@ public class MainManager : MonoBehaviour
                     break;
             }
         }
-        BlockPlayer(false);
         IsExecutingTriggers = false;
     }
 
     private IEnumerator DisplayDialogue(string speaker, string content, bool sub, bool flash, bool skippable, float flashLength)
     {
-        if (flash) BlockPlayer(false);
+        cancelCurrentDialogue = false;
+
+        // No player movement slowdown during dialogue lines
+        if (player != null)
+            player.MovementSpeedMultiplier = 1f;
 
         writingEffectsPlayer.Play();
 
@@ -654,8 +721,13 @@ public class MainManager : MonoBehaviour
         targetContent.ForceMeshUpdate();
         int contentLength = targetContent.textInfo.characterCount;
         float t = 0, gap = displayGap[Data.language];
+        yield return null; // avoid consuming the click that triggered the interaction
+
         while (targetContent.maxVisibleCharacters < contentLength)
         {
+            if (cancelCurrentDialogue)
+                break;
+
             t += Time.deltaTime;
             if (t >= gap)
             {
@@ -673,19 +745,32 @@ public class MainManager : MonoBehaviour
         writingEffectsPlayer.Stop();
         targetContent.maxVisibleCharacters = int.MaxValue;
 
-        yield return new WaitForSeconds(0.05f);
-        if (flash) yield return new WaitForSeconds(flashLength);
-        else yield return new WaitUntil(() => skipInput && !IsPaused);
+        if (!cancelCurrentDialogue)
+        {
+            yield return new WaitForSeconds(0.12f);
 
+            float readDuration = flash && flashLength > 0.1f
+                ? flashLength
+                : Mathf.Clamp(1.8f + contentLength * 0.045f, 2.4f, 5.2f);
+            float waited = 0f;
+            while (waited < readDuration && !cancelCurrentDialogue)
+            {
+                if (skippable && skipInput && !IsPaused)
+                    break;
+                waited += Time.deltaTime;
+                yield return null;
+            }
+        }
+
+        cancelCurrentDialogue = false;
         targetScreen.SetActive(false);
 
-        if (flash) BlockPlayer(true);
+        if (player != null)
+            player.MovementSpeedMultiplier = 1f;
     }
 
     private IEnumerator ChangeScreen(Color startColor, Color endColor, float length, bool sub, bool flash)
     {
-        if (flash) BlockPlayer(false);
-
         Image targetScreen = sub ? subscreen : screen;
 
         targetScreen.color = startColor;
@@ -697,28 +782,43 @@ public class MainManager : MonoBehaviour
             targetScreen.color = Color.Lerp(startColor, endColor, t / length);
         }
         targetScreen.color = endColor;
-
-        if (flash) BlockPlayer(true);
     }
 
     private IEnumerator DisplayCanvas(GameObject canvas, AudioClip effect, bool flash, float flashLength)
     {
-        if (flash) BlockPlayer(false);
-        else BlockPause(true);
+        if (!flash)
+        {
+            BlockPlayer(true);
+            BlockPause(true);
+        }
 
         canvas.SetActive(true);
         PlayEffect(effect);
 
         if (flash)
+        {
             yield return new WaitForSeconds(flashLength);
+        }
         else
-            yield return new WaitUntil(() => returnInput);
+        {
+            // Small debounce so the opening click doesn't close on the same frame; LMB or Esc closes paper notes
+            yield return new WaitForSeconds(0.22f);
+            yield return new WaitUntil(() =>
+                !IsPaused && (
+                    (Mouse.current != null && Mouse.current.leftButton.wasPressedThisFrame) ||
+                    (Keyboard.current != null && Keyboard.current.escapeKey.wasPressedThisFrame)
+                )
+            );
+        }
 
         canvas.SetActive(false);
         PlayEffect(effect);
 
-        if (flash) BlockPlayer(true);
-        else BlockPause(false);
+        if (!flash)
+        {
+            BlockPause(false);
+            BlockPlayer(false);
+        }
     }
 
     private IEnumerator LoadScene(string scene, float length, bool save)

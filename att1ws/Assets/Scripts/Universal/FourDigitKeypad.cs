@@ -33,8 +33,10 @@ public class FourDigitKeypad : MonoBehaviour
     [SerializeField] private GameObject[] digitKeys;
     [SerializeField] private GameObject submitKey;
     [SerializeField] private GameObject deleteKey;
+    [SerializeField] private bool autoSubmitOnFourthDigit = true;
 
     private FocusOnObject focusOn;
+    public FocusOnObject FocusController => focusOn;
 
     private GameInput input;
     private InputAction submitAction;
@@ -73,6 +75,28 @@ public class FourDigitKeypad : MonoBehaviour
     private void OnEnable()
     {
         input.Enable();
+        if (autoSubmitOnFourthDigit && submitKey != null)
+            submitKey.SetActive(false);
+        if (!IsTemporarilyLocked)
+            ClearDisplayDigits();
+    }
+
+    private void ClearDisplayDigits()
+    {
+        for (int i = 0; i < displayNumbers.Length; i++)
+            displayNumbers[i] = -1;
+        displayIndex = -1;
+        if (displays != null)
+        {
+            for (int i = 0; i < displays.Length; i++)
+                if (displays[i] != null) displays[i].text = "";
+        }
+    }
+
+    private void Start()
+    {
+        if (autoSubmitOnFourthDigit && submitKey != null)
+            submitKey.SetActive(false);
     }
 
     private void OnDisable()
@@ -88,14 +112,14 @@ public class FourDigitKeypad : MonoBehaviour
 
         for (int i = 0; i <= 9; i++) if (digitActions[i].WasPressedThisFrame()) PressDigit(i);
         if (deleteAction.WasPressedThisFrame()) PressDelete();
-        if (submitAction.WasPressedThisFrame()) PressSubmit();
+        if (!autoSubmitOnFourthDigit && submitAction.WasPressedThisFrame()) PressSubmit();
 
         GameObject interactedKey = focusOn.InteractedObject();
         if (interactedKey != null)
         {
             for (int i = 0; i <= 9; i++) if (interactedKey == digitKeys[i]) PressDigit(i);
             if (interactedKey == deleteKey) PressDelete();
-            if (interactedKey == submitKey) PressSubmit();
+            if (!autoSubmitOnFourthDigit && interactedKey == submitKey) PressSubmit();
         }
 
         if (playSound) effectsPlayer.PlayOneShot(typeEffect);
@@ -110,7 +134,18 @@ public class FourDigitKeypad : MonoBehaviour
             displayIndex++;
             displayNumbers[displayIndex] = num;
             displays[displayIndex].text = num.ToString();
+
+            if (autoSubmitOnFourthDigit && displayIndex == 3)
+                StartCoroutine(AutoSubmitAfterBriefPause());
         }
+    }
+
+    private IEnumerator AutoSubmitAfterBriefPause()
+    {
+        IsTemporarilyLocked = true;
+        yield return new WaitForSeconds(0.18f);
+        IsTemporarilyLocked = false;
+        PressSubmit();
     }
 
     private void PressDelete()

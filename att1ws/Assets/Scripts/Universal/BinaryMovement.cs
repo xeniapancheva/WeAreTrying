@@ -21,6 +21,12 @@ public class BinaryMovement : MonoBehaviour
 
     private bool isMoving = false;
     private AudioSource effectsPlayer;
+    private Coroutine moveRoutine;
+    private Coroutine soundRoutine;
+    private Vector3 closedPosition;
+    private Quaternion closedRotation;
+    private Vector3 closedScale;
+    private bool baseCaptured = false;
 
     public bool IsOpened => opened;
     public bool IsMoving => isMoving;
@@ -32,9 +38,28 @@ public class BinaryMovement : MonoBehaviour
     private void Awake()
     {
         effectsPlayer = GetComponent<AudioSource>();
+        CaptureBaseTransform();
 
         if (Mathf.Abs(deltaScale.x * deltaScale.y * deltaScale.z) < 0.01f)
             Debug.LogError("Delta Scale of Binary Movement Cannot Be Zero: " + gameObject.name);
+    }
+
+    private void CaptureBaseTransform()
+    {
+        if (baseCaptured) return;
+        baseCaptured = true;
+        if (!opened)
+        {
+            closedPosition = transform.position;
+            closedRotation = transform.rotation;
+            closedScale = transform.localScale;
+        }
+        else
+        {
+            closedPosition = transform.position - deltaPosition;
+            closedRotation = transform.rotation * Quaternion.Inverse(deltaRotation);
+            closedScale = Vector3.Scale(transform.localScale, new Vector3(1f / deltaScale.x, 1f / deltaScale.y, 1f / deltaScale.z));
+        }
     }
 
     public void Interact()
@@ -46,31 +71,31 @@ public class BinaryMovement : MonoBehaviour
         }
 
         if (!isMoving)
-        {
-            StartCoroutine(StartMoving());
-            StartCoroutine(PlaySounds());
-        }
+            MoveToState(!opened);
     }
 
     public void ForceClose()
     {
-        if (opened && !isMoving)
-        {
-            StartCoroutine(StartMoving());
-            StartCoroutine(PlaySounds());
-        }
+        if (opened || isMoving)
+            MoveToState(false);
     }
 
     public void ForceOpen()
     {
-        if (!opened && !isMoving)
-        {
-            StartCoroutine(StartMoving());
-            StartCoroutine(PlaySounds());
-        }
+        if (!opened || isMoving)
+            MoveToState(true);
     }
 
-    private IEnumerator StartMoving()
+    private void MoveToState(bool targetOpen)
+    {
+        CaptureBaseTransform();
+        if (moveRoutine != null) StopCoroutine(moveRoutine);
+        if (soundRoutine != null) StopCoroutine(soundRoutine);
+        moveRoutine = StartCoroutine(MoveToTargetRoutine(targetOpen));
+        soundRoutine = StartCoroutine(PlaySoundsForTarget(targetOpen));
+    }
+
+    private IEnumerator MoveToTargetRoutine(bool targetOpen)
     {
         isMoving = true;
 
@@ -78,18 +103,18 @@ public class BinaryMovement : MonoBehaviour
         Quaternion startRotation = transform.rotation;
         Vector3 startScale = transform.localScale;
 
-        Vector3 endPosition = startPosition + deltaPosition * (!opened ? 1 : -1);
-        Quaternion endRotation = startRotation * (!opened ? deltaRotation : Quaternion.Inverse(deltaRotation));
-        Vector3 endScale = Vector3.Scale(startScale, !opened ? deltaScale :
-            new Vector3(1f / deltaScale.x, 1f / deltaScale.y, 1f / deltaScale.z));
+        Vector3 endPosition = targetOpen ? closedPosition + deltaPosition : closedPosition;
+        Quaternion endRotation = targetOpen ? closedRotation * deltaRotation : closedRotation;
+        Vector3 endScale = targetOpen ? Vector3.Scale(closedScale, deltaScale) : closedScale;
 
-        float t = 0;
-        float length = !opened ? openLength : closeLength;
+        float t = 0f;
+        float length = targetOpen ? openLength : closeLength;
         while (t < length)
         {
-            transform.position = Vector3.Lerp(startPosition, endPosition, t / length);
-            transform.rotation = Quaternion.Lerp(startRotation, endRotation, t / length);
-            transform.localScale = Vector3.Lerp(startScale, endScale, t / length);
+            float k = length > 0.001f ? t / length : 1f;
+            transform.position = Vector3.Lerp(startPosition, endPosition, k);
+            transform.rotation = Quaternion.Lerp(startRotation, endRotation, k);
+            transform.localScale = Vector3.Lerp(startScale, endScale, k);
             t += Time.deltaTime;
             yield return null;
         }
@@ -98,19 +123,19 @@ public class BinaryMovement : MonoBehaviour
         transform.rotation = endRotation;
         transform.localScale = endScale;
 
-        opened = !opened;
+        opened = targetOpen;
         isMoving = false;
+        moveRoutine = null;
         OnStateChanged?.Invoke(this, opened);
     }
 
-    private IEnumerator PlaySounds()
+    private IEnumerator PlaySoundsForTarget(bool targetOpen)
     {
-        bool opened = this.opened;
-
-        yield return new WaitForSeconds(!opened ? openDelay : closeDelay);
+        yield return new WaitForSeconds(targetOpen ? openDelay : closeDelay);
 
         if (effectsPlayer != null)
-            effectsPlayer.PlayOneShot(!opened ? openEffect : closeEffect);
+            effectsPlayer.PlayOneShot(targetOpen ? openEffect : closeEffect);
+        soundRoutine = null;
     }
 
 }
