@@ -120,10 +120,8 @@ namespace Ashgrove.Adaptive
             yield return new WaitForSeconds(0.22f);
 
             var player = PlayerBehaviorTracker.Instance != null ? PlayerBehaviorTracker.Instance.Player : null;
-            Transform head = alleyFigure.transform.Find("Head");
-            Vector3 lookPos = head != null ? head.position : besideKeypadPos + Vector3.up * 1.65f;
             if (player != null)
-                player.LookAt(lookPos, 0.16f);
+                player.LockCameraOnTarget(alleyFigure.transform, new Vector3(0f, 1.52f, 0f), 0.16f, 1.15f, true, true);
 
             if (ScareEffectsController.Instance != null)
                 ScareEffectsController.Instance.TriggerSharpScare(0.95f, 0.72f, true, false);

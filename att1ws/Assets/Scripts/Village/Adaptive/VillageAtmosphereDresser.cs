@@ -164,13 +164,13 @@ namespace Ashgrove.Adaptive
             // Keep the classic old well intact, noticeably larger and imposing on the square
             well.localScale = new Vector3(1.36f, 1.12f, 1.36f);
 
-            // Realign WellDollSpot to sit cleanly on the south stone rim in front of the hatch
+            // Realign WellDollSpot to sit cleanly on the south stone rim in front of the hatch (never overlapped by hatch hitbox!)
             GameObject mech = GameObject.Find("--- MECHANICS ---");
             if (mech != null)
             {
                 Transform dollSpot = mech.transform.Find("Items/WellDollSpot");
                 if (dollSpot != null)
-                    dollSpot.position = new Vector3(0f, 0.96f, -1.42f);
+                    dollSpot.position = new Vector3(0f, 0.98f, -1.46f);
             }
 
             // Hide shallow bottom cap (slot 1), hanging rope (slot 4) and bucket (slot 5) safely via alpha-discard
@@ -250,64 +250,205 @@ namespace Ashgrove.Adaptive
             dl.range = 4.2f;
             dl.shadows = LightShadows.None;
 
-            // 2. 3D HINGED IRON-BOUND WOODEN HATCH LID (pivots cleanly on north edge between the East/West posts!)
-            GameObject hingeGo = new GameObject("WellHatchHinge");
-            hingeGo.transform.SetParent(well, false);
-            hingeGo.transform.localPosition = new Vector3(0f, 0.865f, 0.86f);
-            hingeGo.transform.localRotation = Quaternion.identity;
+            // 2. CIRCULAR DOUBLE-LEAF WOODEN WELL HATCH (two semicircular wooden shutters hinged on West & East!)
+            // Fits the round stone rim cleanly (radius 0.94 covers the 0.86 inner pit and clears the x=+-1.05 roof posts).
+            const float hatchRadius = 0.94f;
+            const float hatchThick = 0.07f;
+            const float hingeX = 0.92f;
+            const float seamGap = 0.012f;
 
-            // Heavy wooden plank hatch body (extends from z=0 to z=-1.72 in hinge-local space, width 1.76)
-            GameObject lidBody = MakeBox("HatchPlankBase", hingeGo.transform, new Vector3(0f, 0.045f, -0.86f), new Vector3(1.72f, 0.07f, 1.72f), Quaternion.identity, mWoodDark, false);
+            // Root container for both shutters + padlock rotated 90 degrees horizontally around Y
+            GameObject hatchInteractRoot = new GameObject("WellHatchInteract");
+            hatchInteractRoot.transform.SetParent(well, false);
+            hatchInteractRoot.transform.localPosition = new Vector3(0f, 0.855f, 0f);
+            hatchInteractRoot.transform.localRotation = Quaternion.Euler(0f, 90f, 0f);
 
-            // Individual raised wooden planks across the hatch for chunky PS1 silhouette
-            for (int p = -2; p <= 2; p++)
+            GameObject leftHingeGo = new GameObject("WellHatchHinge_L");
+            leftHingeGo.transform.SetParent(hatchInteractRoot.transform, false);
+            leftHingeGo.transform.localPosition = new Vector3(-hingeX, 0f, 0f);
+            leftHingeGo.transform.localRotation = Quaternion.identity;
+
+            GameObject rightHingeGo = new GameObject("WellHatchHinge_R");
+            rightHingeGo.transform.SetParent(hatchInteractRoot.transform, false);
+            rightHingeGo.transform.localPosition = new Vector3(hingeX, 0f, 0f);
+            rightHingeGo.transform.localRotation = Quaternion.identity;
+
+            // Semicircular wooden shutter meshes
+            CreateHalfDiscObject("WellHatchLeaf_L", leftHingeGo.transform, hatchRadius, hatchThick, false, hingeX, seamGap, mPlanks);
+            CreateHalfDiscObject("WellHatchLeaf_R", rightHingeGo.transform, hatchRadius, hatchThick, true, -hingeX, seamGap, mPlanks);
+
+            // Wooden cross-battens, forged iron strap hinges, and pull handles on BOTH semicircular leaves
+            float[] zStraps = { -0.36f, 0.36f };
+            for (int i = 0; i < zStraps.Length; i++)
             {
-                float px = p * 0.33f;
-                Material plankMat = (p % 2 == 0) ? mPlanks : mWoodDark;
-                MakeBox($"HatchPlank_{p + 2}", hingeGo.transform, new Vector3(px, 0.082f, -0.86f), new Vector3(0.29f, 0.025f, 1.70f), Quaternion.identity, plankMat, false);
+                float zs = zStraps[i];
+                // Left leaf (extends +X from pivot x=0 to center seam x=hingeX-seamGap)
+                MakeBox($"LeftWoodBatten_{i}", leftHingeGo.transform, new Vector3(0.46f, hatchThick + 0.014f, zs), new Vector3(0.76f, 0.024f, 0.14f), Quaternion.identity, mWoodDark, false);
+                MakeBox($"LeftIronStrap_{i}", leftHingeGo.transform, new Vector3(0.32f, hatchThick + 0.026f, zs), new Vector3(0.54f, 0.016f, 0.075f), Quaternion.identity, mMetal, false);
+                MakeBox($"LeftHingeKnuckle_{i}", leftHingeGo.transform, new Vector3(0.02f, hatchThick * 0.65f, zs), new Vector3(0.11f, 0.085f, 0.12f), Quaternion.identity, mIronDark, false);
+
+                // Right leaf (extends -X from pivot x=0 to center seam x=-(hingeX-seamGap))
+                MakeBox($"RightWoodBatten_{i}", rightHingeGo.transform, new Vector3(-0.46f, hatchThick + 0.014f, zs), new Vector3(0.76f, 0.024f, 0.14f), Quaternion.identity, mWoodDark, false);
+                MakeBox($"RightIronStrap_{i}", rightHingeGo.transform, new Vector3(-0.32f, hatchThick + 0.026f, zs), new Vector3(0.54f, 0.016f, 0.075f), Quaternion.identity, mMetal, false);
+                MakeBox($"RightHingeKnuckle_{i}", rightHingeGo.transform, new Vector3(-0.02f, hatchThick * 0.65f, zs), new Vector3(0.11f, 0.085f, 0.12f), Quaternion.identity, mIronDark, false);
             }
 
-            // Crossed forged iron reinforcement straps + outer iron rim frame
-            MakeBox("IronStrap_N", hingeGo.transform, new Vector3(0f, 0.10f, -0.22f), new Vector3(1.74f, 0.03f, 0.12f), Quaternion.identity, mMetal, false);
-            MakeBox("IronStrap_S", hingeGo.transform, new Vector3(0f, 0.10f, -1.50f), new Vector3(1.74f, 0.03f, 0.12f), Quaternion.identity, mMetal, false);
-            MakeBox("IronStrap_DiagA", hingeGo.transform, new Vector3(0f, 0.105f, -0.86f), new Vector3(1.60f, 0.024f, 0.10f), Quaternion.Euler(0f, 45f, 0f), mIronDark, false);
-            MakeBox("IronStrap_DiagB", hingeGo.transform, new Vector3(0f, 0.105f, -0.86f), new Vector3(1.60f, 0.024f, 0.10f), Quaternion.Euler(0f, -45f, 0f), mIronDark, false);
+            // Center seam wood trim & iron lift handles on both shutters
+            MakeBox("LeftSeamTrim", leftHingeGo.transform, new Vector3(hingeX - seamGap - 0.045f, hatchThick + 0.01f, 0f), new Vector3(0.07f, 0.02f, 1.72f), Quaternion.identity, mWoodDark, false);
+            MakeBox("RightSeamTrim", rightHingeGo.transform, new Vector3(-(hingeX - seamGap - 0.045f), hatchThick + 0.01f, 0f), new Vector3(0.07f, 0.02f, 1.72f), Quaternion.identity, mWoodDark, false);
+            MakeBox("LeftHandle", leftHingeGo.transform, new Vector3(hingeX - 0.16f, hatchThick + 0.055f, -0.22f), new Vector3(0.05f, 0.06f, 0.22f), Quaternion.identity, mMetal, false);
+            MakeBox("RightHandle", rightHingeGo.transform, new Vector3(-(hingeX - 0.16f), hatchThick + 0.055f, -0.22f), new Vector3(0.05f, 0.06f, 0.22f), Quaternion.identity, mMetal, false);
 
-            // Two iron hinge barrels anchored at the north pivot (z = 0)
-            MakeBox("HingeKnuckle_L", hingeGo.transform, new Vector3(-0.55f, 0.08f, -0.02f), new Vector3(0.16f, 0.10f, 0.16f), Quaternion.identity, mIronDark, false);
-            MakeBox("HingeKnuckle_R", hingeGo.transform, new Vector3(0.55f, 0.08f, -0.02f), new Vector3(0.16f, 0.10f, 0.16f), Quaternion.identity, mIronDark, false);
-
-            // Iron pull handle on the south edge of the hatch
-            MakeBox("HatchHandleBar", hingeGo.transform, new Vector3(0f, 0.16f, -1.52f), new Vector3(0.32f, 0.045f, 0.045f), Quaternion.identity, mMetal, false);
-            MakeBox("HatchHandlePost_L", hingeGo.transform, new Vector3(-0.14f, 0.125f, -1.52f), new Vector3(0.045f, 0.07f, 0.045f), Quaternion.identity, mMetal, false);
-            MakeBox("HatchHandlePost_R", hingeGo.transform, new Vector3(0.14f, 0.125f, -1.52f), new Vector3(0.045f, 0.07f, 0.045f), Quaternion.identity, mMetal, false);
-
-            // Heavy Iron Padlock & Hasp on the front south rim (hidden once unlocked with Well Hatch Key!)
+            // Heavy Iron Padlock & Hasp bridging the center seam between the two wooden shutters (hidden once unlocked!)
             GameObject padlockGroup = new GameObject("WellPadlockGroup");
-            padlockGroup.transform.SetParent(hingeGo.transform, false);
-            MakeBox("PadlockHasp", padlockGroup.transform, new Vector3(0f, 0.06f, -1.72f), new Vector3(0.16f, 0.22f, 0.08f), Quaternion.identity, mMetal, false);
-            MakeBox("PadlockBody", padlockGroup.transform, new Vector3(0f, -0.06f, -1.78f), new Vector3(0.24f, 0.28f, 0.12f), Quaternion.identity, mIronDark, false);
-            MakeBox("PadlockShackle", padlockGroup.transform, new Vector3(0f, 0.12f, -1.78f), new Vector3(0.16f, 0.14f, 0.06f), Quaternion.identity, mMetal, false);
-            MakeBox("LockChainBar", padlockGroup.transform, new Vector3(0f, 0.115f, -0.86f), new Vector3(0.14f, 0.04f, 1.76f), Quaternion.identity, mMetal, false);
+            padlockGroup.transform.SetParent(hatchInteractRoot.transform, false);
+            padlockGroup.transform.localPosition = new Vector3(0f, hatchThick, -0.42f);
+            MakeBox("PadlockHaspBar", padlockGroup.transform, new Vector3(0f, 0.03f, 0f), new Vector3(0.42f, 0.035f, 0.10f), Quaternion.identity, mMetal, false);
+            MakeBox("PadlockShackle", padlockGroup.transform, new Vector3(0f, 0.08f, -0.05f), new Vector3(0.12f, 0.12f, 0.045f), Quaternion.identity, mMetal, false);
+            MakeBox("PadlockBody", padlockGroup.transform, new Vector3(0f, 0.05f, -0.14f), new Vector3(0.18f, 0.14f, 0.20f), Quaternion.identity, mIronDark, false);
 
-            // Trigger hitbox cleanly bounded to the hatch lid itself (z in [-0.84..+1.08]) so it never overlaps WellDollSpot at z=-1.42!
+            // Trigger hitbox + Outline + Interactable over the circular double-leaf hatch
+            // Sized cleanly over the round shutters so it is easily reachable from any side without overlapping WellDollSpot at z=-1.46!
             GameObject hatchHit = new GameObject("Hitbox");
-            hatchHit.transform.SetParent(lidBody.transform, false);
+            hatchHit.transform.SetParent(hatchInteractRoot.transform, false);
             hatchHit.layer = LayerMask.NameToLayer("Trigger");
             var hCol = hatchHit.AddComponent<BoxCollider>();
             hCol.isTrigger = true;
-            hCol.center = new Vector3(0f, 0.6f, 0.05f);
-            hCol.size = new Vector3(0.92f, 3.2f, 0.82f);
+            hCol.center = new Vector3(0f, 0.25f, 0.05f);
+            hCol.size = new Vector3(1.92f, 0.85f, 1.85f);
 
-            var ol = lidBody.AddComponent<Outline>();
+            var ol = hatchInteractRoot.AddComponent<Outline>();
             ol.OutlineWidth = 5f;
             ol.OutlineColor = new Color(0.85f, 0.92f, 1f);
 
-            var hatchInter = lidBody.AddComponent<Interactable>();
-            hatchInter.SetPromptText("Locked Well Hatch");
+            var hatchInter = hatchInteractRoot.AddComponent<Interactable>();
+            hatchInter.SetPromptText("Locked Iron Well Hatch");
 
             WellHatch = well.gameObject.AddComponent<WellHatchController>();
-            WellHatch.Initialize(hingeGo.transform, padlockGroup, lidCol, depthMat, dl, hatchInter, hatchCreakClip, hatchUnlockClip);
+            WellHatch.Initialize(leftHingeGo.transform, rightHingeGo.transform, padlockGroup, lidCol, depthMat, dl, hatchInter, hatchCreakClip, hatchUnlockClip);
+        }
+
+        /// <summary>
+        /// Procedurally builds a true semicircular wooden hatch leaf mesh (16 arc segments) with crisp PS1 UVs & normals.
+        /// </summary>
+        private static GameObject CreateHalfDiscObject(
+            string name,
+            Transform parent,
+            float radius,
+            float thickness,
+            bool isRightSide,
+            float pivotOffsetX,
+            float seamGap,
+            Material mat)
+        {
+            GameObject go = new GameObject(name);
+            go.transform.SetParent(parent, false);
+            go.layer = LayerMask.NameToLayer("Default");
+
+            Mesh mesh = BuildHalfDiscMesh(radius, thickness, isRightSide, pivotOffsetX, seamGap, 16);
+            var mf = go.AddComponent<MeshFilter>();
+            mf.sharedMesh = mesh;
+            var mr = go.AddComponent<MeshRenderer>();
+            if (mat != null) mr.sharedMaterial = mat;
+            return go;
+        }
+
+        private static Mesh BuildHalfDiscMesh(float radius, float thickness, bool isRightSide, float pivotOffsetX, float seamGap, int segments)
+        {
+            Mesh m = new Mesh { name = isRightSide ? "WellHalfDisc_R" : "WellHalfDisc_L" };
+            var verts = new List<Vector3>();
+            var uvs = new List<Vector2>();
+            var tris = new List<int>();
+
+            float startAngle = isRightSide ? -Mathf.PI * 0.5f : Mathf.PI * 0.5f;
+            float endAngle = isRightSide ? Mathf.PI * 0.5f : Mathf.PI * 1.5f;
+            float seamX = (isRightSide ? seamGap : -seamGap) + pivotOffsetX;
+
+            Vector3[] arcBot = new Vector3[segments + 1];
+            Vector3[] arcTop = new Vector3[segments + 1];
+            for (int i = 0; i <= segments; i++)
+            {
+                float a = Mathf.Lerp(startAngle, endAngle, i / (float)segments);
+                float wx = Mathf.Cos(a) * radius;
+                if (isRightSide) wx = Mathf.Max(seamGap, wx);
+                else wx = Mathf.Min(-seamGap, wx);
+                float wz = Mathf.Sin(a) * radius;
+                arcBot[i] = new Vector3(wx + pivotOffsetX, 0f, wz);
+                arcTop[i] = new Vector3(wx + pivotOffsetX, thickness, wz);
+            }
+
+            Vector3 centerTop = new Vector3(seamX, thickness, 0f);
+            Vector3 centerBot = new Vector3(seamX, 0f, 0f);
+
+            // Top cap (+Y normal)
+            int topCenterIdx = verts.Count;
+            verts.Add(centerTop);
+            uvs.Add(new Vector2(0.5f, 0.5f));
+            for (int i = 0; i <= segments; i++)
+            {
+                verts.Add(arcTop[i]);
+                uvs.Add(new Vector2((arcTop[i].x - pivotOffsetX) / (radius * 2f) + 0.5f, arcTop[i].z / (radius * 2f) + 0.5f));
+            }
+            for (int i = 0; i < segments; i++)
+            {
+                tris.Add(topCenterIdx);
+                tris.Add(topCenterIdx + 1 + i + 1);
+                tris.Add(topCenterIdx + 1 + i);
+            }
+
+            // Bottom cap (-Y normal)
+            int botCenterIdx = verts.Count;
+            verts.Add(centerBot);
+            uvs.Add(new Vector2(0.5f, 0.5f));
+            for (int i = 0; i <= segments; i++)
+            {
+                verts.Add(arcBot[i]);
+                uvs.Add(new Vector2((arcBot[i].x - pivotOffsetX) / (radius * 2f) + 0.5f, arcBot[i].z / (radius * 2f) + 0.5f));
+            }
+            for (int i = 0; i < segments; i++)
+            {
+                tris.Add(botCenterIdx);
+                tris.Add(botCenterIdx + 1 + i);
+                tris.Add(botCenterIdx + 1 + i + 1);
+            }
+
+            // Outer curved rim
+            for (int i = 0; i < segments; i++)
+            {
+                int b = verts.Count;
+                verts.Add(arcBot[i]);
+                verts.Add(arcTop[i]);
+                verts.Add(arcTop[i + 1]);
+                verts.Add(arcBot[i + 1]);
+                float u0 = i / (float)segments;
+                float u1 = (i + 1) / (float)segments;
+                uvs.Add(new Vector2(u0, 0f));
+                uvs.Add(new Vector2(u0, 0.2f));
+                uvs.Add(new Vector2(u1, 0.2f));
+                uvs.Add(new Vector2(u1, 0f));
+                tris.Add(b); tris.Add(b + 1); tris.Add(b + 2);
+                tris.Add(b); tris.Add(b + 2); tris.Add(b + 3);
+            }
+
+            // Straight inner seam face (connecting arc[segments] back to arc[0])
+            int s = verts.Count;
+            verts.Add(arcBot[segments]);
+            verts.Add(arcTop[segments]);
+            verts.Add(arcTop[0]);
+            verts.Add(arcBot[0]);
+            uvs.Add(new Vector2(0f, 0f));
+            uvs.Add(new Vector2(0f, 0.2f));
+            uvs.Add(new Vector2(1f, 0.2f));
+            uvs.Add(new Vector2(1f, 0f));
+            tris.Add(s); tris.Add(s + 1); tris.Add(s + 2);
+            tris.Add(s); tris.Add(s + 2); tris.Add(s + 3);
+
+            m.SetVertices(verts);
+            m.SetUVs(0, uvs);
+            m.SetTriangles(tris, 0);
+            m.RecalculateNormals();
+            m.RecalculateBounds();
+            return m;
         }
 
         public static Material CreateInvisibleDiscardMat()

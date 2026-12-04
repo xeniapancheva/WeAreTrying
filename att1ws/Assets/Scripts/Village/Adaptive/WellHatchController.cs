@@ -4,9 +4,10 @@ using UnityEngine;
 namespace Ashgrove.Adaptive
 {
     /// <summary>
-    /// Controls the 3D hinged iron-bound wooden hatch lid on top of the village well:
-    /// - Smoothly opens and closes like a trapdoor/hatch around its northern hinge pivot.
-    /// - Displays/hides the heavy iron padlock & lock chain when locked/unlocked.
+    /// Controls the circular double-leaf wooden hatch lid on top of the village well:
+    /// - Two semicircular wooden doors (left/west and right/east) fitted cleanly to the round stone rim.
+    /// - Smoothly opens and closes both leaves symmetrically outward on their iron side hinges.
+    /// - Displays/hides the central iron padlock & hasp bridging the two leaves when locked/unlocked.
     /// - Toggles the well's blocking top collider so the player sees into the raycasted deep shaft when open.
     /// - Plays the luminous soul-release effect rising from the well depths in the True Ending.
     /// </summary>
@@ -18,7 +19,8 @@ namespace Ashgrove.Adaptive
 
         public Interactable HatchInteractable { get; private set; }
 
-        private Transform hingePivot;
+        private Transform leftHingePivot;
+        private Transform rightHingePivot;
         private GameObject padlockGroup;
         private Collider wellTopLidCollider;
         private Material depthMaterial;
@@ -26,14 +28,16 @@ namespace Ashgrove.Adaptive
         private AudioClip creakClip;
         private AudioClip unlockClip;
 
-        private const float ClosedAngleX = 0f;
-        private const float OpenAngleX = 106f;
+        private const float ClosedAngleZ = 0f;
+        private const float LeftOpenAngleZ = 102f;
+        private const float RightOpenAngleZ = -102f;
 
         private Coroutine swingRoutine;
         private Coroutine soulRoutine;
 
         public void Initialize(
-            Transform hinge,
+            Transform leftHinge,
+            Transform rightHinge,
             GameObject padlock,
             Collider lidCol,
             Material depthMat,
@@ -42,7 +46,8 @@ namespace Ashgrove.Adaptive
             AudioClip creak,
             AudioClip unlock)
         {
-            hingePivot = hinge;
+            leftHingePivot = leftHinge;
+            rightHingePivot = rightHinge;
             padlockGroup = padlock;
             wellTopLidCollider = lidCol;
             depthMaterial = depthMat;
@@ -68,14 +73,14 @@ namespace Ashgrove.Adaptive
 
         public void SetOpen(bool open, float duration = 1.0f, bool playSound = true)
         {
-            if (hingePivot == null) return;
+            if (leftHingePivot == null && rightHingePivot == null) return;
             IsOpen = open;
 
             if (playSound && creakClip != null && MainManager.Instance != null)
                 MainManager.Instance.PlayEffect(creakClip);
 
             if (swingRoutine != null) StopCoroutine(swingRoutine);
-            swingRoutine = StartCoroutine(SwingHatchRoutine(open ? OpenAngleX : ClosedAngleX, Mathf.Max(0.05f, duration)));
+            swingRoutine = StartCoroutine(SwingHatchRoutine(open, Mathf.Max(0.05f, duration)));
         }
 
         public void ToggleOpen(float duration = 0.85f)
@@ -84,16 +89,23 @@ namespace Ashgrove.Adaptive
             SetOpen(!IsOpen, duration, true);
         }
 
-        public void PlaySoulReleaseEffect()
+        public Transform ActiveSoulWisp { get; private set; }
+
+        public Transform PlaySoulReleaseEffect()
         {
             if (soulRoutine != null) StopCoroutine(soulRoutine);
-            soulRoutine = StartCoroutine(SoulReleaseRoutine());
+            GameObject wisp = SpawnSoulWispObject(out Material wispMat, out Light wispLight);
+            ActiveSoulWisp = wisp.transform;
+            soulRoutine = StartCoroutine(SoulReleaseRoutine(wisp, wispMat, wispLight));
+            return ActiveSoulWisp;
         }
 
         private void ApplyInstantState()
         {
-            if (hingePivot != null)
-                hingePivot.localRotation = Quaternion.Euler(IsOpen ? OpenAngleX : ClosedAngleX, 0f, 0f);
+            if (leftHingePivot != null)
+                leftHingePivot.localRotation = Quaternion.Euler(0f, 0f, IsOpen ? LeftOpenAngleZ : ClosedAngleZ);
+            if (rightHingePivot != null)
+                rightHingePivot.localRotation = Quaternion.Euler(0f, 0f, IsOpen ? RightOpenAngleZ : ClosedAngleZ);
             if (padlockGroup != null)
                 padlockGroup.SetActive(IsLocked);
             if (wellTopLidCollider != null)
@@ -102,16 +114,18 @@ namespace Ashgrove.Adaptive
                 deepGlowLight.intensity = IsOpen ? 1.8f : 0.25f;
         }
 
-        private IEnumerator SwingHatchRoutine(float targetAngleX, float duration)
+        private IEnumerator SwingHatchRoutine(bool opening, float duration)
         {
             IsAnimating = true;
-            Quaternion startRot = hingePivot.localRotation;
-            Quaternion endRot = Quaternion.Euler(targetAngleX, 0f, 0f);
+            Quaternion startL = leftHingePivot != null ? leftHingePivot.localRotation : Quaternion.identity;
+            Quaternion endL = Quaternion.Euler(0f, 0f, opening ? LeftOpenAngleZ : ClosedAngleZ);
+            Quaternion startR = rightHingePivot != null ? rightHingePivot.localRotation : Quaternion.identity;
+            Quaternion endR = Quaternion.Euler(0f, 0f, opening ? RightOpenAngleZ : ClosedAngleZ);
 
             float startLight = deepGlowLight != null ? deepGlowLight.intensity : 0f;
-            float endLight = IsOpen ? 1.8f : 0.25f;
+            float endLight = opening ? 1.8f : 0.25f;
 
-            if (wellTopLidCollider != null && IsOpen)
+            if (wellTopLidCollider != null && opening)
                 wellTopLidCollider.enabled = false;
 
             float elapsed = 0f;
@@ -119,17 +133,20 @@ namespace Ashgrove.Adaptive
             {
                 elapsed += Time.deltaTime;
                 float t = Mathf.Clamp01(elapsed / duration);
-                // Smooth heavy-iron hinge easing
                 float eased = t * t * (3f - 2f * t);
-                hingePivot.localRotation = Quaternion.Slerp(startRot, endRot, eased);
+                if (leftHingePivot != null)
+                    leftHingePivot.localRotation = Quaternion.Slerp(startL, endL, eased);
+                if (rightHingePivot != null)
+                    rightHingePivot.localRotation = Quaternion.Slerp(startR, endR, eased);
                 if (deepGlowLight != null)
                     deepGlowLight.intensity = Mathf.Lerp(startLight, endLight, eased);
                 yield return null;
             }
 
-            hingePivot.localRotation = endRot;
+            if (leftHingePivot != null) leftHingePivot.localRotation = endL;
+            if (rightHingePivot != null) rightHingePivot.localRotation = endR;
             if (wellTopLidCollider != null)
-                wellTopLidCollider.enabled = !IsOpen;
+                wellTopLidCollider.enabled = !opening;
             if (deepGlowLight != null)
                 deepGlowLight.intensity = endLight;
 
@@ -137,57 +154,97 @@ namespace Ashgrove.Adaptive
             swingRoutine = null;
         }
 
-        private IEnumerator SoulReleaseRoutine()
+        private GameObject SpawnSoulWispObject(out Material wispMat, out Light wispLight)
         {
-            // Brighten the water glow inside the well and send a cold pale-white soul wisp ascending into the night sky
             if (depthMaterial != null)
-                depthMaterial.SetFloat("_WaterGlowStrength", 1.85f);
+                depthMaterial.SetFloat("_WaterGlowStrength", 2.15f);
 
             GameObject wisp = GameObject.CreatePrimitive(PrimitiveType.Sphere);
             wisp.name = "MiraSoulWisp";
             var col = wisp.GetComponent<Collider>();
             if (col != null) Destroy(col);
 
-            wisp.transform.position = new Vector3(0f, 0.70f, 0f);
-            wisp.transform.localScale = new Vector3(0.38f, 0.52f, 0.38f);
+            wisp.transform.position = new Vector3(0f, 0.55f, 0f);
+            wisp.transform.localScale = new Vector3(0.36f, 0.54f, 0.36f);
 
             Shader ps1 = Shader.Find("PS1/Lit");
-            Material wispMat = new Material(ps1 != null ? ps1 : Shader.Find("Universal Render Pipeline/Lit"));
-            wispMat.SetColor("_BaseColor", new Color(0.80f, 0.92f, 1f, 1f));
-            wispMat.SetColor("_EmissionColor", new Color(0.85f, 0.95f, 1.0f, 1f) * 2.2f);
+            wispMat = new Material(ps1 != null ? ps1 : Shader.Find("Universal Render Pipeline/Lit"));
+            wispMat.SetColor("_BaseColor", new Color(0.82f, 0.94f, 1f, 1f));
+            wispMat.SetColor("_EmissionColor", new Color(0.86f, 0.96f, 1.0f, 1f) * 2.5f);
             var rend = wisp.GetComponent<MeshRenderer>();
             if (rend != null) rend.sharedMaterial = wispMat;
 
-            Light wispLight = wisp.AddComponent<Light>();
+            wispLight = wisp.AddComponent<Light>();
             wispLight.type = LightType.Point;
-            wispLight.color = new Color(0.75f, 0.90f, 1.0f);
-            wispLight.intensity = 4.2f;
-            wispLight.range = 11f;
+            wispLight.color = new Color(0.76f, 0.92f, 1.0f);
+            wispLight.intensity = 4.6f;
+            wispLight.range = 13f;
             wispLight.shadows = LightShadows.None;
+            return wisp;
+        }
 
-            float duration = 4.5f;
+        private IEnumerator SoulReleaseRoutine(GameObject wisp, Material wispMat, Light wispLight)
+        {
+            float duration = 4.6f;
             float elapsed = 0f;
+            float nextTrailTime = 0.08f;
+
             while (elapsed < duration)
             {
                 elapsed += Time.deltaTime;
                 float t = Mathf.Clamp01(elapsed / duration);
-                float y = Mathf.Lerp(0.75f, 11.5f, t * t * 0.7f + t * 0.3f);
-                float swayX = Mathf.Sin(elapsed * 2.8f) * 0.25f * (1f - t * 0.5f);
-                float swayZ = Mathf.Cos(elapsed * 2.3f) * 0.25f * (1f - t * 0.5f);
+                // Smooth graceful rise from deep well mouth up into the night sky
+                float y = Mathf.Lerp(0.55f, 11.8f, t * t * 0.65f + t * 0.35f);
+                float swayX = Mathf.Sin(elapsed * 2.6f) * 0.28f * (1f - t * 0.45f);
+                float swayZ = Mathf.Cos(elapsed * 2.1f) * 0.28f * (1f - t * 0.45f);
                 wisp.transform.position = new Vector3(swayX, y, swayZ);
 
-                float scale = Mathf.Lerp(0.42f, 0.04f, t);
-                wisp.transform.localScale = new Vector3(scale, scale * 1.4f, scale);
-                wispLight.intensity = Mathf.Lerp(4.2f, 0f, t);
+                float scale = Mathf.Lerp(0.42f, 0.05f, t);
+                wisp.transform.localScale = new Vector3(scale, scale * 1.45f, scale);
+                wispLight.intensity = Mathf.Lerp(4.6f, 0f, t);
+
+                if (elapsed >= nextTrailTime && t < 0.82f)
+                {
+                    nextTrailTime = elapsed + 0.14f;
+                    StartCoroutine(SpawnTrailSpark(wisp.transform.position, wispMat));
+                }
 
                 if (depthMaterial != null)
-                    depthMaterial.SetFloat("_WaterGlowStrength", Mathf.Lerp(1.85f, 0.35f, t));
+                    depthMaterial.SetFloat("_WaterGlowStrength", Mathf.Lerp(2.15f, 0.32f, t));
                 yield return null;
             }
 
+            ActiveSoulWisp = null;
             Destroy(wisp);
             Destroy(wispMat);
             soulRoutine = null;
+        }
+
+        private IEnumerator SpawnTrailSpark(Vector3 origin, Material mat)
+        {
+            GameObject spark = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            spark.name = "SoulSpark";
+            var col = spark.GetComponent<Collider>();
+            if (col != null) Destroy(col);
+
+            spark.transform.position = origin + new Vector3(Random.Range(-0.18f, 0.18f), Random.Range(-0.12f, 0.05f), Random.Range(-0.18f, 0.18f));
+            spark.transform.rotation = Random.rotation;
+            var r = spark.GetComponent<MeshRenderer>();
+            if (r != null && mat != null) r.sharedMaterial = mat;
+
+            float life = 0.85f;
+            float e = 0f;
+            Vector3 drift = new Vector3(Random.Range(-0.3f, 0.3f), Random.Range(0.4f, 1.1f), Random.Range(-0.3f, 0.3f));
+            while (e < life)
+            {
+                e += Time.deltaTime;
+                float u = e / life;
+                spark.transform.position += drift * Time.deltaTime;
+                float s = Mathf.Lerp(0.09f, 0.005f, u);
+                spark.transform.localScale = new Vector3(s, s, s);
+                yield return null;
+            }
+            Destroy(spark);
         }
     }
 }

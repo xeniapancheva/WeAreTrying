@@ -14,8 +14,6 @@ namespace Ashgrove.Adaptive
     /// - Watertight chain: PostOffice (PostmanNote) -> NorthHouse (Thomas quiet-check) -> Shed (Doll + Crowbar + ShedNote)
     ///   -> NW Graveyard (pry 9th unmarked grave with Crowbar -> Council Key + Mira's Locket + scare)
     ///   -> Abandoned Council House (Crowbar boards + Council Key lock -> CouncilLetter + Well Hatch Key).
-    /// - Act III Spawn: On picking up the Doll, Mira climbs out of the Well facing the Village Gate (South),
-    ///   so the player exiting the shed/alley does not immediately trigger Chase.
     /// - Act IV Finale: Placing the doll locks the Village Gate! Either ring the Warning Bell (Path A -> Loop Ending)
     ///   or unlock & open the Well Hatch with the Well Hatch Key to free Mira's soul (Path B -> True Dawn Ending).
     /// </summary>
@@ -59,6 +57,7 @@ namespace Ashgrove.Adaptive
         private AudioClip whisperClip;
         private AudioClip carEscapeClip;
         private AudioClip paperClip;
+        private AudioClip crowbarPryClip;
 
         private GameObject noteCanvasClone;
         private TextMeshProUGUI noteCanvasText;
@@ -90,7 +89,8 @@ namespace Ashgrove.Adaptive
             AudioClip doorSfx,
             AudioClip whisper,
             AudioClip carSfx,
-            AudioClip paperSfx)
+            AudioClip paperSfx,
+            AudioClip crowbarSfx = null)
         {
             housesRoot = houses;
             itemsRoot = items;
@@ -111,6 +111,7 @@ namespace Ashgrove.Adaptive
             whisperClip = whisper;
             carEscapeClip = carSfx;
             paperClip = paperSfx;
+            crowbarPryClip = crowbarSfx != null ? crowbarSfx : CreateProceduralCrowbarClip();
 
             // Find inactive ChaseEvents & CarEscape cleanly via Transform.Find (never fails on inactive GameObjects!)
             if (mechRoot != null)
@@ -216,98 +217,6 @@ namespace Ashgrove.Adaptive
             {
                 act3StalkingStarted = true;
                 PlayerBehaviorTracker.Instance?.SetAct(3);
-                PlayerBehaviorTracker.Instance?.SetStalkingPhase(true);
-                StartCoroutine(BeginAct3StalkingPhase());
-            }
-        }
-
-        private IEnumerator BeginAct3StalkingPhase()
-        {
-            yield return new WaitForSeconds(1.2f);
-
-            if (killerObj == null || adaptiveKiller == null || DollPlacedOnWell)
-                yield break;
-
-            // Item 7: Mira climbs out of the central Well facing South toward the Village Gate (yRot = 180°),
-            // so the player leaving the Shed/Alley does NOT immediately trigger Chase!
-            NavMeshAgent agent = killerObj.GetComponent<NavMeshAgent>();
-            if (agent != null) agent.enabled = false;
-            adaptiveKiller.IsAct3StalkMode = true;
-            adaptiveKiller.enabled = false;
-
-            Quaternion facingGate = Quaternion.Euler(0f, 180f, 0f);
-            Vector3 shaftStart = new Vector3(0f, -1.55f, 0f);
-            Vector3 rimCrest = new Vector3(0f, 0.96f, -0.38f);
-            Vector3 southLanding = new Vector3(0f, 0.05f, -2.55f);
-
-            killerObj.transform.position = shaftStart;
-            killerObj.transform.rotation = facingGate;
-            killerObj.SetActive(true);
-
-            // Creak the heavy hatch open from beneath as Mira climbs out
-            if (wellHatch != null)
-                wellHatch.SetOpen(true, 0.65f, true);
-            if (bellClip != null && MainManager.Instance != null)
-                MainManager.Instance.PlayEffect(bellClip);
-
-            yield return new WaitForSeconds(0.25f);
-
-            // Phase 1: Rise up out of the well shaft facing the Village Gate
-            float riseDuration = 1.25f;
-            float t = 0f;
-            while (t < riseDuration)
-            {
-                if (DollPlacedOnWell) break;
-                t += Time.deltaTime;
-                float u = Mathf.Clamp01(t / riseDuration);
-                float eased = u * u * (3f - 2f * u);
-                Vector3 pos = Vector3.Lerp(shaftStart, rimCrest, eased);
-                pos.x += Mathf.Sin(u * Mathf.PI * 3f) * 0.08f;
-                killerObj.transform.position = pos;
-                killerObj.transform.rotation = facingGate;
-                yield return null;
-            }
-
-            // Phase 2: Step over the south stone rim onto the square, still facing South toward the Gate
-            float stepDuration = 0.85f;
-            t = 0f;
-            while (t < stepDuration)
-            {
-                if (DollPlacedOnWell) break;
-                t += Time.deltaTime;
-                float u = Mathf.Clamp01(t / stepDuration);
-                float eased = u * u * (3f - 2f * u);
-                Vector3 pos = Vector3.Lerp(rimCrest, southLanding, eased);
-                pos.y += Mathf.Sin(u * Mathf.PI) * 0.25f;
-                killerObj.transform.position = pos;
-                killerObj.transform.rotation = facingGate;
-                yield return null;
-            }
-
-            killerObj.transform.position = southLanding;
-            killerObj.transform.rotation = facingGate;
-
-            // Hatch slams back shut behind her (still padlocked for the player!)
-            if (wellHatch != null && wellHatch.IsLocked)
-                wellHatch.SetOpen(false, 0.45f, true);
-
-            if (agent != null)
-            {
-                agent.enabled = true;
-                if (NavMesh.SamplePosition(southLanding, out NavMeshHit hit, 3f, NavMesh.AllAreas))
-                    agent.Warp(hit.position);
-            }
-
-            adaptiveKiller.enabled = true;
-            if (!DollPlacedOnWell)
-            {
-                adaptiveKiller.IsAct3StalkMode = true;
-                adaptiveKiller.ForceState(KillerFsmState.Stalk);
-                // Walk South toward the Village Gate first so she faces away from the player coming from the shed
-                adaptiveKiller.SetInitialPatrolTarget(new Vector3(0f, 0.05f, -12.5f));
-                adaptiveKiller.ApplyHeadStartDelay(0.6f);
-
-                QueueDialogue("You", "The well hatch just flew open... Something climbed out toward the gate! Stay quiet.", true, true, 3.4f);
             }
         }
 
@@ -317,6 +226,23 @@ namespace Ashgrove.Adaptive
             DollPlacedOnWell = true;
             PlayerBehaviorTracker.Instance?.SetAct(4);
             PlayerBehaviorTracker.Instance?.SetFinalChase(true);
+
+            // Spawn Mira much closer — in the northern alley mouth (~12m from the well) so her silhouette immediately
+            // emerges from the fog onto the square in both branches!
+            if (killerObj != null)
+            {
+                Vector3 closeSpawn = new Vector3(0.6f, 0.05f, 12.2f);
+                if (NavMesh.SamplePosition(closeSpawn, out NavMeshHit hit, 3.5f, NavMesh.AllAreas))
+                    closeSpawn = hit.position;
+
+                var agent = killerObj.GetComponent<NavMeshAgent>();
+                if (agent != null && agent.enabled)
+                    agent.Warp(closeSpawn);
+                else
+                    killerObj.transform.position = closeSpawn;
+
+                killerObj.transform.rotation = Quaternion.Euler(0f, 180f, 0f);
+            }
 
             if (adaptiveKiller != null)
             {
@@ -343,13 +269,13 @@ namespace Ashgrove.Adaptive
                     wellHatch.HatchInteractable.SetPromptText("Unlock & Open Well Hatch");
                 MainManager.Instance.ClearTasks();
                 MainManager.Instance.AddTask(TaskUnlockWell);
-                QueueDialogue("You", "The gate slammed shut! Unlock the Iron Well Hatch to free Mira's soul—or ring the warning bell!", true, true, 3.4f);
+                QueueDialogue("You", "She's coming out of the fog! Unlock the Well Hatch to free her—or ring the warning bell!", true, true, 3.0f);
             }
             else
             {
                 MainManager.Instance.ClearTasks();
                 MainManager.Instance.AddTask(TaskBreakCurseBell);
-                QueueDialogue("You", "The village gate slammed shut! Ring the Warning Bell on the northwest square to break the curse!", true, true, 3.2f);
+                QueueDialogue("You", "The gate slammed shut and she's right behind you! Ring the Warning Bell on the northwest square!", true, true, 3.0f);
             }
         }
 
@@ -362,54 +288,34 @@ namespace Ashgrove.Adaptive
             if (bellClip != null && MainManager.Instance != null)
                 MainManager.Instance.PlayEffect(bellClip);
 
-            if (freedMira)
-            {
-                // True Ending: Unlock & open the 3D well hatch, release Mira's soul, and pacify the Killer!
-                if (wellHatch != null)
-                {
-                    wellHatch.SetLocked(false, true);
-                    wellHatch.SetOpen(true, 1.15f, true);
-                    wellHatch.PlaySoulReleaseEffect();
-                    if (wellHatch.HatchInteractable != null)
-                        wellHatch.HatchInteractable.SetPromptText("Close Well Hatch");
-                }
-
-                if (killerObj != null)
-                    killerObj.SetActive(false);
-
-                if (PlayerBehaviorTracker.Instance != null && PlayerBehaviorTracker.Instance.Player != null)
-                {
-                    var pl = PlayerBehaviorTracker.Instance.Player;
-                    pl.SetDigitalGlitch(0f);
-                    pl.SetHorizontalShake(0f);
-                    pl.SetScanLineJitter(0f);
-                    pl.SetColorDrift(0f);
-                }
-
-                MainManager.Instance.StopMusic();
-            }
-            else
-            {
-                if (ScareEffectsController.Instance != null)
-                    ScareEffectsController.Instance.TriggerSharpScare(0.55f, 0.45f, false, true);
-
-                // Briefly stun Mira so the player can sprint through the newly unlocked gate
-                if (adaptiveKiller != null)
-                    adaptiveKiller.ApplyHeadStartDelay(2.6f);
-            }
-
-            // Always disable vanilla TriggerSequences CarEscape so our softlock-free escape handler owns BOTH Ending A & Ending B
+            // Always disable vanilla TriggerSequences CarEscape
             if (vanillaCarEscape != null)
                 vanillaCarEscape.SetActive(false);
 
-            // Unlock & swing open the Village Gate (BinaryMovement.ForceOpen always succeeds even if mid-animation!)
+            // Variant A True Ending: Game concludes dramatically right at the Well upon freeing Mira's soul!
+            if (freedMira)
+            {
+                if (!endingTriggered)
+                {
+                    endingTriggered = true;
+                    StartCoroutine(PlayWellLiberationEndingRoutine());
+                }
+                return;
+            }
+
+            // Path A (Warning Bell escape without Well Hatch Key): stun Mira briefly, unlock gate, flee to Car
+            if (ScareEffectsController.Instance != null)
+                ScareEffectsController.Instance.TriggerSharpScare(0.55f, 0.45f, false, true);
+
+            if (adaptiveKiller != null)
+                adaptiveKiller.ApplyHeadStartDelay(2.6f);
+
             if (gateLeaf != null)
             {
                 gateLeaf.IsLocked = false;
                 gateLeaf.ForceOpen();
             }
 
-            // Also make interacting directly with the Car [E] immediately trigger the escape ending!
             if (carObj != null)
             {
                 var carInter = carObj.GetComponent<Interactable>();
@@ -422,11 +328,287 @@ namespace Ashgrove.Adaptive
 
             MainManager.Instance.ClearTasks();
             MainManager.Instance.AddTask(TaskRunToCar);
+            QueueDialogue("You", "The bell shattered the lock on the gate! RUN TO THE CAR!", true, true, 2.8f);
+        }
 
-            if (freedMira)
-                QueueDialogue("You", "The padlock fell away and the hatch swung open... Mira's soul is finally free. The gate is open—I can go home.", true, true, 4.0f);
-            else
-                QueueDialogue("You", "The bell shattered the lock on the gate! RUN TO THE CAR!", true, true, 2.8f);
+        /// <summary>
+        /// Variant A True Ending (Sequential 2-stage choreography):
+        /// Stage 1: Lock camera onto Mira as she slowly drifts forward and smoothly dissolves pixel-by-pixel (PS1 Bayer spectral dissolve + rising motes).
+        /// Stage 2: Once Mira has completely vanished, pan & lock camera onto the circular Well as both wooden shutters swing wide open
+        ///          and track the rising luminous Soul Wisp ascending into the pre-dawn sky as the fog clears.
+        /// Stage 3: Quiet acceptance & lingering guilt lines (car still dead) -> Dawn Over Ashgrove ending screen.
+        /// </summary>
+        private IEnumerator PlayWellLiberationEndingRoutine()
+        {
+            var player = PlayerBehaviorTracker.Instance != null ? PlayerBehaviorTracker.Instance.Player : null;
+            PlayerBehaviorTracker.Instance?.SetFinalChase(false);
+
+            // Stop dynamic fog adapter & gaze glitches so the pre-dawn lifting fog is clean and uninterrupted
+            var noiseFog = GetComponent<NoiseFogAdapter>();
+            if (noiseFog != null) noiseFog.enabled = false;
+            if (gazeAdapter != null) gazeAdapter.enabled = false;
+
+            MainManager.Instance.CancelActiveDialogue();
+            MainManager.Instance.ClearTasks();
+            MainManager.Instance.SetPrompt("", Color.white, false, false);
+            MainManager.Instance.SetPrompt("", Color.white, true, false);
+            MainManager.Instance.StopMusic();
+
+            if (player != null)
+            {
+                player.CanMove(false);
+                player.SetDigitalGlitch(0f);
+                player.SetHorizontalShake(0f);
+                player.SetScanLineJitter(0f);
+                player.SetColorDrift(0f);
+                player.SetVerticalJump(0f);
+                player.SetHorizontalRipple(0f);
+            }
+
+            // Prepare Mira cleanly across the well for Stage 1
+            if (killerObj != null)
+            {
+                var baseK = killerObj.GetComponent<KillerAI>();
+                if (baseK != null) baseK.enabled = false;
+                if (adaptiveKiller != null) adaptiveKiller.enabled = false;
+
+                var kAudio = killerObj.GetComponent<AudioSource>();
+                if (kAudio != null) kAudio.Stop();
+
+                var agent = killerObj.GetComponent<NavMeshAgent>();
+                if (agent != null && agent.enabled)
+                {
+                    if (agent.isOnNavMesh)
+                    {
+                        agent.isStopped = true;
+                        agent.ResetPath();
+                    }
+                    agent.enabled = false;
+                }
+
+                Vector3 wellCenter = Vector3.zero;
+                float distToWell = Vector3.Distance(
+                    new Vector3(killerObj.transform.position.x, 0f, killerObj.transform.position.z),
+                    wellCenter);
+
+                // Frame Mira clearly on the north side of the well if she hadn't reached the square yet
+                if (!killerObj.activeSelf || distToWell > 8.0f || distToWell < 2.6f)
+                {
+                    killerObj.transform.position = new Vector3(0.45f, 0.05f, 4.95f);
+                    killerObj.SetActive(true);
+                }
+
+                Vector3 toWell = wellCenter - killerObj.transform.position;
+                toWell.y = 0f;
+                if (toWell.sqrMagnitude > 0.01f)
+                    killerObj.transform.rotation = Quaternion.LookRotation(toWell.normalized, Vector3.up);
+            }
+
+            // Snap padlock off right away; keep wooden shutters closed until Stage 2 so the two moments stay cleanly sequential!
+            if (wellHatch != null)
+                wellHatch.SetLocked(false, true);
+
+            // ---------------- STAGE 1: LOCK ON MIRA AS SHE MOVES & SMOOTHLY DISSOLVES ----------------
+            if (player != null && killerObj != null)
+                player.LockCameraOnTarget(killerObj.transform, new Vector3(0f, 1.38f, 0f), 0.30f, -1f, true, false);
+
+            var dissolveMats = new System.Collections.Generic.List<Material>();
+            Shader dissolveShader = Shader.Find("PS1/GhostDissolve");
+            if (killerObj != null && dissolveShader != null)
+            {
+                var rends = killerObj.GetComponentsInChildren<Renderer>(true);
+                for (int i = 0; i < rends.Length; i++)
+                {
+                    var origMats = rends[i].sharedMaterials;
+                    var swapped = new Material[origMats.Length];
+                    for (int m = 0; m < origMats.Length; m++)
+                    {
+                        Material dm = new Material(dissolveShader);
+                        if (origMats[m] != null)
+                        {
+                            if (origMats[m].HasProperty("_BaseMap") && origMats[m].GetTexture("_BaseMap") != null)
+                                dm.SetTexture("_BaseMap", origMats[m].GetTexture("_BaseMap"));
+                            if (origMats[m].HasProperty("_BaseColor"))
+                                dm.SetColor("_BaseColor", origMats[m].GetColor("_BaseColor"));
+                        }
+                        dm.SetColor("_GlowColor", new Color(0.74f, 0.91f, 1.0f, 1f));
+                        dm.SetFloat("_Dissolve", 0f);
+                        dm.SetFloat("_BaseY", killerObj.transform.position.y);
+                        dm.SetFloat("_Height", 1.95f);
+                        swapped[m] = dm;
+                        dissolveMats.Add(dm);
+                    }
+                    rends[i].sharedMaterials = swapped;
+                }
+            }
+
+            // Gentle pale glow light attached to Mira during her spectral fade
+            Light miraGlow = null;
+            if (killerObj != null)
+            {
+                GameObject mg = new GameObject("MiraDissolveGlow");
+                mg.transform.SetParent(killerObj.transform, false);
+                mg.transform.localPosition = new Vector3(0f, 1.2f, 0f);
+                miraGlow = mg.AddComponent<Light>();
+                miraGlow.type = LightType.Point;
+                miraGlow.color = new Color(0.72f, 0.90f, 1.0f);
+                miraGlow.intensity = 0f;
+                miraGlow.range = 6.5f;
+                miraGlow.shadows = LightShadows.None;
+            }
+
+            Vector3 miraStartPos = killerObj != null ? killerObj.transform.position : Vector3.zero;
+            Vector3 miraMoveDir = killerObj != null ? killerObj.transform.forward : Vector3.back;
+            float dissolveDuration = 3.0f;
+            float elapsed = 0f;
+            float nextMoteTime = 0.25f;
+
+            while (elapsed < dissolveDuration)
+            {
+                elapsed += Time.deltaTime;
+                float t = Mathf.Clamp01(elapsed / dissolveDuration);
+
+                if (killerObj != null)
+                {
+                    // Mira keeps slowly drifting forward (~1.35m) with soft ethereal sway as she dissipates
+                    float driftDist = Mathf.SmoothStep(0f, 1.35f, t);
+                    float sway = Mathf.Sin(elapsed * 2.4f) * 0.08f * (1f - t * 0.4f);
+                    Vector3 right = Vector3.Cross(Vector3.up, miraMoveDir).normalized;
+                    killerObj.transform.position = miraStartPos + miraMoveDir * driftDist + right * sway + Vector3.up * (t * 0.18f);
+
+                    float dissolveVal = Mathf.Clamp01((t - 0.12f) / 0.88f);
+                    for (int i = 0; i < dissolveMats.Count; i++)
+                    {
+                        dissolveMats[i].SetFloat("_Dissolve", dissolveVal);
+                        dissolveMats[i].SetFloat("_BaseY", killerObj.transform.position.y);
+                    }
+
+                    if (miraGlow != null)
+                        miraGlow.intensity = Mathf.Sin(t * Mathf.PI) * 2.8f;
+
+                    if (elapsed >= nextMoteTime && t < 0.92f)
+                    {
+                        nextMoteTime = elapsed + 0.16f;
+                        StartCoroutine(SpawnDissolveMote(killerObj.transform.position + new Vector3(Random.Range(-0.35f, 0.35f), Random.Range(0.25f, 1.65f), Random.Range(-0.35f, 0.35f))));
+                    }
+                }
+                yield return null;
+            }
+
+            if (killerObj != null) killerObj.SetActive(false);
+            for (int i = 0; i < dissolveMats.Count; i++) Destroy(dissolveMats[i]);
+            dissolveMats.Clear();
+
+            yield return new WaitForSeconds(0.30f);
+
+            // ---------------- STAGE 2: LOCK ON THE WELL AS SHUTTERS OPEN & SOUL ASCENDS ----------------
+            if (player != null)
+                player.LockCameraOnPosition(new Vector3(0f, 0.95f, 0f), 0.70f, -1f, true, false);
+
+            if (bellClip != null && MainManager.Instance != null)
+                MainManager.Instance.PlayEffect(bellClip);
+
+            if (wellHatch != null)
+                wellHatch.SetOpen(true, 1.30f, true);
+
+            yield return new WaitForSeconds(0.95f);
+
+            // Erupt the luminous Soul Wisp from the deep well and immediately track it rising into the dawn sky!
+            Transform soulWisp = wellHatch != null ? wellHatch.PlaySoulReleaseEffect() : null;
+            if (player != null && soulWisp != null)
+                player.LockCameraOnTarget(soulWisp, Vector3.zero, 0.35f, -1f, true, false);
+
+            float startFogEnd = RenderSettings.fogEndDistance;
+            Color startFogCol = RenderSettings.fogColor;
+            Color startSkyCol = RenderSettings.ambientSkyColor;
+            Color dawnFogCol = new Color(0.13f, 0.16f, 0.23f);
+            Color dawnSkyCol = new Color(0.24f, 0.29f, 0.40f);
+
+            float dawnDuration = 3.6f;
+            float dawnElapsed = 0f;
+            while (dawnElapsed < dawnDuration)
+            {
+                dawnElapsed += Time.deltaTime;
+                float u = Mathf.Clamp01(dawnElapsed / dawnDuration);
+                RenderSettings.fogEndDistance = Mathf.Lerp(startFogEnd, 58f, u);
+                RenderSettings.fogColor = Color.Lerp(startFogCol, dawnFogCol, u);
+                RenderSettings.ambientSkyColor = Color.Lerp(startSkyCol, dawnSkyCol, u);
+                yield return null;
+            }
+
+            // ---------------- STAGE 3: QUIET ACCEPTANCE & GUILT DIALOGUE + VARIANT A ENDING ----------------
+            QueueDialogue("You", "She's gone... The fog is breaking, and the phone won't ring anymore.", true, true, 3.6f);
+            QueueDialogue("You", "My car is still dead out on the road. Maybe I shouldn't run away this time.", true, true, 3.8f);
+
+            yield return new WaitForSeconds(7.6f);
+
+            if (player != null)
+            {
+                player.ReleaseCameraLock(false, false);
+                player.CanLook(false);
+            }
+
+            RunMemoryState.ResetSession();
+
+            string title = "Dawn Over Ashgrove";
+            string description =
+                "The rusted padlock fell away and both wooden shutters swung open. In the thinning fog, Mira's silhouette grew still—and dissolved into the pale light rising from the well.\n\n" +
+                "Out beyond the village gate, your car still sits dead on the gravel with its cracked left headlight. You freed Mira from the dark where you hid her on April 14, yet the weight of what you did remains.\n\n" +
+                "At dawn, you leave the keys behind and set off down the road toward the highway on foot—ready at last to turn yourself in and tell the truth.";
+
+            MainManager.Instance.AddTrigger(new Trigger
+            {
+                triggerType = TriggerType.ChangeScreen,
+                changeScreenStartColor = Color.clear,
+                changeScreenEndColor = Color.black,
+                changeScreenLength = 2.0f,
+                changeScreenSub = false,
+                changeScreenFlash = false,
+                changeScreenWaitForCompletion = true
+            });
+            MainManager.Instance.AddTrigger(new Trigger
+            {
+                triggerType = TriggerType.Wait,
+                waitLength = 1.6f
+            });
+            MainManager.Instance.AddTrigger(new Trigger
+            {
+                triggerType = TriggerType.DisplayEnding,
+                displayEndingTitle = title,
+                displayEndingDescription = description
+            });
+        }
+
+        private IEnumerator SpawnDissolveMote(Vector3 pos)
+        {
+            GameObject mote = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            mote.name = "MiraDissolveMote";
+            var c = mote.GetComponent<Collider>();
+            if (c != null) Destroy(c);
+
+            mote.transform.position = pos;
+            mote.transform.rotation = Random.rotation;
+            Shader ps1 = Shader.Find("PS1/Lit");
+            Material mat = new Material(ps1 != null ? ps1 : Shader.Find("Universal Render Pipeline/Lit"));
+            mat.SetColor("_BaseColor", new Color(0.76f, 0.92f, 1f, 1f));
+            mat.SetColor("_EmissionColor", new Color(0.76f, 0.92f, 1f, 1f) * 2.0f);
+            var r = mote.GetComponent<MeshRenderer>();
+            if (r != null) r.sharedMaterial = mat;
+
+            Vector3 drift = new Vector3(Random.Range(-0.25f, 0.25f), Random.Range(0.55f, 1.25f), Random.Range(-0.25f, 0.25f));
+            float life = 1.1f;
+            float e = 0f;
+            while (e < life)
+            {
+                e += Time.deltaTime;
+                float u = e / life;
+                mote.transform.position += drift * Time.deltaTime;
+                float s = Mathf.Lerp(0.08f, 0.005f, u);
+                mote.transform.localScale = new Vector3(s, s, s);
+                yield return null;
+            }
+            Destroy(mote);
+            Destroy(mat);
         }
 
         // ------------------------------------------------------------------ Reusable Physical Note Screen
@@ -551,7 +733,7 @@ namespace Ashgrove.Adaptive
             }
         }
 
-        // ------------------------------------------------------------------ Act III: Crowbar + Physical Torn Page (Shed)
+        // ------------------------------------------------------------------ Act III: Rusted 3D Crowbar + Physical Torn Page (Shed)
         private void SetupShedCrowbarAndNote()
         {
             if (housesRoot == null || itemsRoot == null) return;
@@ -559,12 +741,12 @@ namespace Ashgrove.Adaptive
             if (shed == null) return;
 
             Vector3 crowbarPos = shed.TransformPoint(new Vector3(-0.95f, 0.96f, 1.15f));
-            GameObject crowbar = CreateSimpleProp("Crowbar", crowbarPos, new Vector3(0.55f, 0.04f, 0.06f), new Color(0.32f, 0.16f, 0.14f), "Take Crowbar");
+            GameObject crowbar = CreateRustedCrowbarProp("Crowbar", crowbarPos, Quaternion.Euler(0f, shed.eulerAngles.y + 22f, 0f), "Take Rusted Crowbar");
             crowbar.GetComponent<Interactable>().SetOverrideAction(() =>
             {
                 MainManager.Instance.AddItem(ItemCrowbar);
                 if (itemClip != null) MainManager.Instance.PlayEffect(itemClip);
-                QueueDialogue("You", "A heavy iron crowbar. Useful for prying loose stones—or boarded doors.");
+                QueueDialogue("You", "A heavy rusted iron crowbar. Useful for prying loose stones—or boarded doors.");
                 Destroy(crowbar);
             });
 
@@ -600,7 +782,11 @@ namespace Ashgrove.Adaptive
                 {
                     graveFigure = Instantiate(roadFig.gameObject, apparitionsRoot);
                     graveFigure.name = "GraveFigure";
-                    graveFigure.transform.position = new Vector3(-20.4f, 0.05f, 25.4f);
+                    graveFigure.transform.position = new Vector3(-18.4f, 0.05f, 26.6f);
+                    Vector3 toGrave = gravePos - graveFigure.transform.position;
+                    toGrave.y = 0f;
+                    if (toGrave.sqrMagnitude > 0.01f)
+                        graveFigure.transform.rotation = Quaternion.LookRotation(toGrave.normalized, Vector3.up);
                     graveFigure.SetActive(false);
                     var gazeTarget = graveFigure.GetComponent<ApparitionGazeTarget>() ?? graveFigure.AddComponent<ApparitionGazeTarget>();
                     gazeTarget.isStaticApparition = true;
@@ -628,15 +814,29 @@ namespace Ashgrove.Adaptive
                 MainManager.Instance.RemoveTask(TaskGraveyard);
                 MainManager.Instance.AddTask(TaskCouncilHouse);
 
+                PlayCrowbarPrySound();
                 if (itemClip != null) MainManager.Instance.PlayEffect(itemClip);
                 if (whisperClip != null) MainManager.Instance.PlayEffect(whisperClip);
                 PlayerBehaviorTracker.Instance?.RegisterLoreRead("MiraGrave");
                 PlayerBehaviorTracker.Instance?.RegisterExploration("Graveyard");
 
+                // Item 2: Lock camera firmly onto Mira at the Graveyard jumpscare!
                 if (graveFigure != null)
+                {
+                    var pl = PlayerBehaviorTracker.Instance != null ? PlayerBehaviorTracker.Instance.Player : null;
+                    if (pl != null)
+                    {
+                        Vector3 toPlayer = pl.transform.position - graveFigure.transform.position;
+                        toPlayer.y = 0f;
+                        if (toPlayer.sqrMagnitude > 0.01f)
+                            graveFigure.transform.rotation = Quaternion.LookRotation(toPlayer.normalized, Vector3.up);
+                    }
                     graveFigure.SetActive(true);
+                    if (pl != null)
+                        pl.LockCameraOnTarget(graveFigure.transform, new Vector3(0f, 1.50f, 0f), 0.14f, 1.35f, true, true);
+                }
                 if (ScareEffectsController.Instance != null)
-                    ScareEffectsController.Instance.TriggerSharpScare(0.75f, 0.55f, true, false);
+                    ScareEffectsController.Instance.TriggerSharpScare(0.95f, 0.72f, true, false);
 
                 graveSpot.GetComponent<Interactable>().SetPromptText("Unmarked Grave (Empty)");
                 QueueDialogue("You", "Under the slab: the iron Council Key and Mira's silver locket ('14.04'). Now I can break into the boarded Council house!");
@@ -665,24 +865,22 @@ namespace Ashgrove.Adaptive
                     "<align=center><b>COUNCIL OF ASHGROVE — APRIL 15</b></align>\n\n" +
                     "Last night in the fog, a dark sedan struck young Mira at the village gate as she chased her doll. Skid marks and shattered headlight glass remain on the gravel.\n\n" +
                     "Whoever drove that car panicked, hid her in the old well, and fled.\n\n" +
-                    "God forgive us—the fingernail scratches inside the stone rim mean <b>she was still alive</b> when the lid closed. Out of terror we padlocked an iron hatch over the well and hid the <b>Well Hatch Key</b> here, trapping her spirit in the dark. Only returning her doll and unlocking the well hatch can finally set her soul free.",
+                    "God forgive us—the fingernail scratches inside the stone rim mean <b>she was still alive</b> when the hatch closed. Out of terror, we padlocked the heavy iron hatch over the well and hid the <b>Well Hatch Key</b> here—trapping her spirit in the dark. Only returning her doll and unlocking the well hatch can finally set her soul free.",
                     "CouncilLetter",
-                    "...It was my car. I hit her in the fog and hid her in the well. I have to take the Well Hatch Key, return her doll, and open the well to free her."
+                    "...It was my car. I hit her in the fog and hid her in the well. I have to take the Well Hatch Key, open the well, and finally free her."
                 );
             });
 
-            Vector3 keyPos = hAband.TransformPoint(new Vector3(0.45f, 0.89f, 0.85f));
-            GameObject wellKeyPickup = CreateSimpleProp("WellHatchKey", keyPos, new Vector3(0.28f, 0.04f, 0.10f), new Color(0.76f, 0.64f, 0.34f), "Take Well Hatch Key");
-            wellKeyPickup.SetActive(false);
-            wellKeyPickup.GetComponent<Interactable>().SetOverrideAction(() =>
+            Vector3 keyPos = hAband.TransformPoint(new Vector3(0.45f, 0.875f, 0.85f));
+            GameObject keyPickup = CreateRustedKeyProp("WellHatchKey", keyPos, Quaternion.Euler(0f, hAband.eulerAngles.y - 32f, 0f), "Take Rusted Well Key");
+            keyPickup.SetActive(false);
+            keyPickup.GetComponent<Interactable>().SetOverrideAction(() =>
             {
                 MainManager.Instance.AddItem(ItemWellHatchKey);
                 MainManager.Instance.RemoveTask(TaskCouncilHouse);
                 if (itemClip != null) MainManager.Instance.PlayEffect(itemClip);
-                if (wellHatch != null && wellHatch.HatchInteractable != null)
-                    wellHatch.HatchInteractable.SetPromptText(DollPlacedOnWell ? "Unlock & Open Well Hatch" : "Well Hatch (Return Doll First)");
-                QueueDialogue("You", "I found the heavy iron Well Hatch Key. Now return Mira's doll to the well and unlock the hatch to free her soul!");
-                Destroy(wellKeyPickup);
+                QueueDialogue("You", "A heavy rusted iron key for the well hatch. Now bring Mira's doll to the well, unlock the hatch, and free her soul.");
+                Destroy(keyPickup);
             });
 
             inter.SetPromptText("Boarded Council Door");
@@ -707,7 +905,7 @@ namespace Ashgrove.Adaptive
                 if (!BoardsPried)
                 {
                     BoardsPried = true;
-                    if (openDoorClip != null) MainManager.Instance.PlayEffect(openDoorClip);
+                    PlayCrowbarPrySound();
                     Transform b1 = hAband.Find("ExtraBarricade_1");
                     Transform b2 = hAband.Find("ExtraBarricade_2");
                     if (b1 != null) b1.gameObject.SetActive(false);
@@ -731,7 +929,7 @@ namespace Ashgrove.Adaptive
                 OpenAbandonedDoorwaySafely(hAband);
                 boardedDoor.gameObject.SetActive(false);
                 councilLetter.SetActive(true);
-                wellKeyPickup.SetActive(true);
+                keyPickup.SetActive(true);
 
                 QueueDialogue("You", "The Council Key turned—the doorway is open! Step inside and check the candlelit table.");
             });
@@ -804,45 +1002,51 @@ namespace Ashgrove.Adaptive
             AddWallCol("Wall_South_Right", new Vector3(2.60f, 1.4f, -2.90f), new Vector3(2.8f, 2.8f, 0.25f));
         }
 
-        // ------------------------------------------------------------------ Act IV: 3D Well Hatch & Warning Bell
+        // ------------------------------------------------------------------ Act IV: 3D Hinged Well Hatch & Warning Bell
         private void SetupWellSealAndWarningBell()
         {
             if (wellHatch != null && wellHatch.HatchInteractable != null)
             {
-                var hatchInter = wellHatch.HatchInteractable;
-                hatchInter.SetPromptText("Locked Well Hatch");
-                hatchInter.SetOverrideAction(() =>
+                wellHatch.HatchInteractable.SetPromptText("Locked Iron Well Hatch");
+                wellHatch.HatchInteractable.SetOverrideAction(() =>
                 {
-                    if (wellHatch.IsAnimating) return;
-
-                    // Once unlocked in True Ending, the player can freely open & close the hinged hatch like a trapdoor!
+                    // Once unlocked, allow opening and closing the 3D hinged hatch freely!
                     if (!wellHatch.IsLocked)
                     {
-                        wellHatch.ToggleOpen(0.85f);
-                        hatchInter.SetPromptText(wellHatch.IsOpen ? "Close Well Hatch" : "Open Well Hatch");
+                        if (wellHatch.IsAnimating) return;
+                        wellHatch.ToggleOpen(0.95f);
+                        wellHatch.HatchInteractable.SetPromptText(wellHatch.IsOpen ? "Close Well Hatch" : "Open Well Hatch");
                         return;
                     }
 
                     bool hasWellKey = MainManager.Instance != null && MainManager.Instance.HasItem(ItemWellHatchKey);
 
-                    // Act IV True Ending trigger: Doll placed + Well Hatch Key -> unlock & swing open to free Mira!
-                    if (DollPlacedOnWell && !ChaseCurseBroken && hasWellKey)
+                    // Before placing the doll on the rim: explain the locked hatch
+                    if (!DollPlacedOnWell)
                     {
-                        BreakChaseCurse(true);
+                        if (hasWellKey)
+                            QueueDialogue("You", "The Council's key fits this rusted padlock... I should return Mira's doll to the rim first so I can open the well and free her.");
+                        else
+                            QueueDialogue("You", "A heavy iron-bound hatch bolted shut with a rusted padlock. Faint scratch marks score the stone beneath the rim—the key must be hidden in the village.");
                         return;
                     }
 
-                    if (!hasWellKey)
+                    // During Act IV finale: unlock & swing open the well hatch if player has the Well Hatch Key!
+                    // Works EVEN IF the player already rang the Warning Bell (ChaseCurseBroken == true) — zero softlock!
+                    if (!endingTriggered)
                     {
-                        QueueDialogue("You", "A heavy iron-bound hatch padlocked shut over the well. Deep scratch marks line the stone underneath—I need the Well Hatch Key.");
-                    }
-                    else if (!DollPlacedOnWell)
-                    {
-                        QueueDialogue("You", "The Well Hatch Key fits this padlock, but Mira is still bound to her doll. I should place her doll on the rim first, then open the well.");
-                    }
-                    else
-                    {
-                        QueueDialogue("You", "The padlock is rusted tight—I need the Well Hatch Key from the Council house to open it.");
+                        if (hasWellKey)
+                        {
+                            StartWellLiberationFromHatch();
+                        }
+                        else if (!ChaseCurseBroken)
+                        {
+                            QueueDialogue("You", "It's padlocked shut! I don't have the Well Hatch Key—ring the Warning Bell on the northwest square to open the gate!", true, true, 3.0f);
+                        }
+                        else
+                        {
+                            QueueDialogue("You", "It's still padlocked shut—and the gate is already open! Run to the car!", true, true, 2.8f);
+                        }
                     }
                 });
             }
@@ -868,7 +1072,7 @@ namespace Ashgrove.Adaptive
                         else
                         {
                             if (bellClip != null) MainManager.Instance.PlayEffect(bellClip);
-                            QueueDialogue("You", "The gate is already open—run to the car!");
+                            QueueDialogue("You", "The gate is already open—head to the car!");
                         }
                     });
                 }
@@ -904,12 +1108,12 @@ namespace Ashgrove.Adaptive
 
             string title = isTrueEnding ? "Dawn Over Ashgrove" : "You Left Ashgrove";
             string description = isTrueEnding
-                ? "The rusted padlock fell away and the iron hatch swung wide open. A pale light rose from the dark well as the village bell tolled one final time.\n\n" +
-                  "You finally faced what you did on April 14—the skid marks, the well, and the girl locked in the dark—and gave Mira back her peace.\n\n" +
-                  "In the rearview mirror, the fog broke apart over an empty Ashgrove. All the way until sunrise, the phone on the passenger seat never rang again."
+                ? "The rusted padlock broke away and the iron hatch swung wide. Behind you, the village bell tolled one final time as a pale light rose from the well and dissolved into the dawn.\n\n" +
+                  "You finally faced what you did on April 14—returning Mira's doll and unlocking the dark where she had been trapped for three years.\n\n" +
+                  "In the rearview mirror, Ashgrove stood quiet at last. All the way until sunrise, the phone on the passenger seat never rang again."
                 : "The engine roared to life on the first try. You drove until the sky turned grey and never once looked in the mirror.\n\n" +
-                  "You escaped the village—just like you did on April 14—leaving the heavy iron hatch bolted shut over the well.\n\n" +
-                  "And some nights your phone still rings, and a wet little voice asks why you never opened the lid.";
+                  "You escaped the village—just like you did on April 14—leaving the iron well hatch locked shut over what still waits in the dark.\n\n" +
+                  "And some nights your phone still rings, and a wet little voice asks when you are coming back.";
 
             MainManager.Instance.AddTrigger(new Trigger
             {
@@ -1011,6 +1215,225 @@ namespace Ashgrove.Adaptive
             var inter = go.AddComponent<Interactable>();
             inter.SetPromptText(prompt);
             return go;
+        }
+
+        private void StartWellLiberationFromHatch()
+        {
+            if (endingTriggered) return;
+            ChaseCurseBroken = true;
+            WellFreed = true;
+            endingTriggered = true;
+            if (vanillaCarEscape != null)
+                vanillaCarEscape.SetActive(false);
+            StartCoroutine(PlayWellLiberationEndingRoutine());
+        }
+
+        private void PlayCrowbarPrySound()
+        {
+            if (MainManager.Instance == null) return;
+            if (crowbarPryClip != null)
+                MainManager.Instance.PlayEffect(crowbarPryClip);
+            else if (openDoorClip != null)
+                MainManager.Instance.PlayEffect(openDoorClip);
+        }
+
+        private static AudioClip CreateProceduralCrowbarClip()
+        {
+            int sr = 22050;
+            int n = Mathf.RoundToInt(sr * 1.45f);
+            float[] data = new float[n];
+            var rng = new System.Random(414);
+
+            for (int i = 0; i < n; i++)
+            {
+                float t = i / (float)sr;
+                float v = 0f;
+
+                if (t < 0.22f)
+                {
+                    float env = Mathf.Exp(-t * 24f);
+                    float clang = Mathf.Sin(2f * Mathf.PI * 520f * t) * 0.35f +
+                                  Mathf.Sin(2f * Mathf.PI * 1180f * t) * 0.28f +
+                                  Mathf.Sin(2f * Mathf.PI * 2410f * t) * 0.18f +
+                                  ((float)rng.NextDouble() * 2f - 1f) * 0.35f;
+                    v += clang * env * 0.95f;
+                }
+                if (t >= 0.12f && t < 0.88f)
+                {
+                    float u = (t - 0.12f) / 0.76f;
+                    float env = Mathf.Sin(u * Mathf.PI) * (0.65f + 0.35f * Mathf.Sin(t * 42f));
+                    float freq = 280f + 460f * u + 38f * Mathf.Sin(t * 58f);
+                    float screech = Mathf.Sin(2f * Mathf.PI * freq * t) * 0.30f +
+                                    Mathf.Sin(2f * Mathf.PI * (freq * 2.13f) * t) * 0.20f +
+                                    ((float)rng.NextDouble() * 2f - 1f) * 0.18f;
+                    v += screech * env * 0.75f;
+                }
+                if (t >= 0.78f && t < 1.10f)
+                {
+                    float dt = t - 0.78f;
+                    float env = Mathf.Exp(-dt * 19f);
+                    float crack = ((float)rng.NextDouble() * 2f - 1f) * 0.85f +
+                                  Mathf.Sin(2f * Mathf.PI * 145f * dt) * 0.55f +
+                                  Mathf.Sin(2f * Mathf.PI * 860f * dt) * 0.25f;
+                    v += crack * env * 1.15f;
+                }
+                if (t >= 1.02f && t < 1.42f)
+                {
+                    float dt = t - 1.02f;
+                    float env = Mathf.Exp(-dt * 13f);
+                    float clatter = ((float)rng.NextDouble() * 2f - 1f) * 0.45f +
+                                    Mathf.Sin(2f * Mathf.PI * 220f * dt) * 0.40f;
+                    v += clatter * env * 0.65f;
+                }
+                data[i] = Mathf.Clamp(v, -0.98f, 0.98f);
+            }
+
+            AudioClip clip = AudioClip.Create("SFX_CrowbarPry_Runtime", n, 1, sr, false);
+            clip.SetData(data, 0);
+            return clip;
+        }
+
+        private static Material CreateRustMaterial(Color tint)
+        {
+            Material baseRust = null;
+            foreach (var m in Resources.FindObjectsOfTypeAll<Material>())
+            {
+                if (m != null && m.name == "M_MetalRust") { baseRust = m; break; }
+            }
+            if (baseRust != null)
+            {
+                Material inst = new Material(baseRust);
+                if (inst.HasProperty("_BaseColor")) inst.SetColor("_BaseColor", tint);
+                else inst.color = tint;
+                return inst;
+            }
+            Shader ps1 = Shader.Find("PS1/Lit");
+            Material fallback = new Material(ps1 != null ? ps1 : Shader.Find("Universal Render Pipeline/Lit"));
+            fallback.color = tint;
+            return fallback;
+        }
+
+        private static void AddSubPart(string name, Transform parent, PrimitiveType prim, Vector3 localPos, Vector3 localScale, Quaternion localRot, Material mat)
+        {
+            GameObject part = GameObject.CreatePrimitive(prim);
+            part.name = name;
+            part.transform.SetParent(parent, false);
+            part.transform.localPosition = localPos;
+            part.transform.localRotation = localRot;
+            part.transform.localScale = localScale;
+            part.layer = LayerMask.NameToLayer("Default");
+            var c = part.GetComponent<Collider>();
+            if (c != null) Destroy(c);
+            var r = part.GetComponent<MeshRenderer>();
+            if (r != null && mat != null) r.sharedMaterial = mat;
+        }
+
+        /// <summary>
+        /// Builds a recognizable 3D rusted iron crowbar (main hexagonal bar, curved gooseneck J-hook, twin split nail-puller prongs,
+        /// and tapered flat pry-chisel tip) with oxidized reddish-brown rust patina and interactive highlight outline.
+        /// </summary>
+        private GameObject CreateRustedCrowbarProp(string name, Vector3 pos, Quaternion rot, string prompt)
+        {
+            GameObject root = new GameObject(name);
+            root.transform.SetParent(itemsRoot, true);
+            root.transform.position = pos;
+            root.transform.rotation = rot;
+            root.layer = LayerMask.NameToLayer("Physical");
+
+            Material rustBody = CreateRustMaterial(new Color(0.56f, 0.25f, 0.16f, 1f));
+            Material rustEdge = CreateRustMaterial(new Color(0.42f, 0.34f, 0.30f, 1f));
+
+            // Main iron shaft
+            AddSubPart("CrowbarShaft", root.transform, PrimitiveType.Cube, new Vector3(0f, 0.015f, 0f), new Vector3(0.48f, 0.024f, 0.028f), Quaternion.identity, rustBody);
+
+            // Curved gooseneck J-hook on the +X end
+            AddSubPart("HookBend_1", root.transform, PrimitiveType.Cube, new Vector3(0.265f, 0.015f, 0.022f), new Vector3(0.08f, 0.024f, 0.028f), Quaternion.Euler(0f, -35f, 0f), rustBody);
+            AddSubPart("HookBend_2", root.transform, PrimitiveType.Cube, new Vector3(0.295f, 0.015f, 0.072f), new Vector3(0.08f, 0.024f, 0.028f), Quaternion.Euler(0f, -88f, 0f), rustBody);
+            AddSubPart("HookBend_3", root.transform, PrimitiveType.Cube, new Vector3(0.268f, 0.015f, 0.122f), new Vector3(0.085f, 0.022f, 0.032f), Quaternion.Euler(0f, -142f, 0f), rustEdge);
+
+            // Split twin nail-puller claw prongs at the hooked tip
+            AddSubPart("ClawProng_L", root.transform, PrimitiveType.Cube, new Vector3(0.215f, 0.015f, 0.138f), new Vector3(0.065f, 0.012f, 0.014f), Quaternion.Euler(0f, -162f, 0f), rustEdge);
+            AddSubPart("ClawProng_R", root.transform, PrimitiveType.Cube, new Vector3(0.222f, 0.015f, 0.114f), new Vector3(0.065f, 0.012f, 0.014f), Quaternion.Euler(0f, -150f, 0f), rustEdge);
+
+            // Angled flat chisel pry-tip on the -X end
+            AddSubPart("PryTipBend", root.transform, PrimitiveType.Cube, new Vector3(-0.275f, 0.018f, -0.016f), new Vector3(0.095f, 0.016f, 0.038f), Quaternion.Euler(0f, -24f, 8f), rustEdge);
+
+            // Interaction hitbox
+            GameObject hit = new GameObject("Hitbox");
+            hit.transform.SetParent(root.transform, false);
+            hit.layer = LayerMask.NameToLayer("Trigger");
+            var bc = hit.AddComponent<BoxCollider>();
+            bc.isTrigger = true;
+            bc.center = new Vector3(0.02f, 0.05f, 0.04f);
+            bc.size = new Vector3(0.75f, 0.35f, 0.40f);
+
+            var ol = root.AddComponent<Outline>();
+            ol.OutlineWidth = 5.5f;
+            ol.OutlineColor = new Color(1f, 0.88f, 0.62f);
+
+            var inter = root.AddComponent<Interactable>();
+            inter.SetPromptText(prompt);
+            return root;
+        }
+
+        /// <summary>
+        /// Builds a detailed 3D antique rusted iron key for the Well Hatch (cloning Key.fbx mesh if loaded,
+        /// or constructing an ornate skeleton key with ring bow, collar, cylinder shaft, and double teeth).
+        /// </summary>
+        private GameObject CreateRustedKeyProp(string name, Vector3 pos, Quaternion rot, string prompt)
+        {
+            GameObject root = new GameObject(name);
+            root.transform.SetParent(itemsRoot, true);
+            root.transform.position = pos;
+            root.transform.rotation = rot;
+            root.layer = LayerMask.NameToLayer("Physical");
+
+            Material rustIron = CreateRustMaterial(new Color(0.54f, 0.33f, 0.22f, 1f));
+            Material rustDark = CreateRustMaterial(new Color(0.36f, 0.22f, 0.16f, 1f));
+
+            // Try reusing the project's real Key.fbx mesh if loaded; otherwise build a crisp 3D antique skeleton key
+            Mesh keyMesh = null;
+            foreach (var mesh in Resources.FindObjectsOfTypeAll<Mesh>())
+            {
+                if (mesh != null && mesh.name == "Key" && mesh.isReadable) { keyMesh = mesh; break; }
+            }
+
+            if (keyMesh != null)
+            {
+                GameObject model = new GameObject("KeyMeshModel");
+                model.transform.SetParent(root.transform, false);
+                model.transform.localScale = new Vector3(2.2f, 2.2f, 2.2f);
+                model.AddComponent<MeshFilter>().sharedMesh = keyMesh;
+                model.AddComponent<MeshRenderer>().sharedMaterial = rustIron;
+            }
+            else
+            {
+                // Ornate antique skeleton key bow (hollow ring built from 4 bars), collar, cylindrical shaft, and notched teeth
+                AddSubPart("Bow_Top", root.transform, PrimitiveType.Cube, new Vector3(-0.115f, 0.016f, 0.036f), new Vector3(0.080f, 0.016f, 0.016f), Quaternion.identity, rustIron);
+                AddSubPart("Bow_Bot", root.transform, PrimitiveType.Cube, new Vector3(-0.115f, 0.016f, -0.036f), new Vector3(0.080f, 0.016f, 0.016f), Quaternion.identity, rustIron);
+                AddSubPart("Bow_Back", root.transform, PrimitiveType.Cube, new Vector3(-0.150f, 0.016f, 0f), new Vector3(0.018f, 0.016f, 0.082f), Quaternion.identity, rustIron);
+                AddSubPart("Bow_Front", root.transform, PrimitiveType.Cube, new Vector3(-0.078f, 0.016f, 0f), new Vector3(0.018f, 0.016f, 0.082f), Quaternion.identity, rustIron);
+                AddSubPart("KeyCollar", root.transform, PrimitiveType.Cylinder, new Vector3(-0.052f, 0.016f, 0f), new Vector3(0.030f, 0.014f, 0.030f), Quaternion.Euler(0f, 0f, 90f), rustDark);
+                AddSubPart("KeyShaft", root.transform, PrimitiveType.Cylinder, new Vector3(0.048f, 0.016f, 0f), new Vector3(0.018f, 0.105f, 0.018f), Quaternion.Euler(0f, 0f, 90f), rustIron);
+                AddSubPart("KeyBit_1", root.transform, PrimitiveType.Cube, new Vector3(0.112f, 0.016f, -0.028f), new Vector3(0.022f, 0.014f, 0.048f), Quaternion.identity, rustDark);
+                AddSubPart("KeyBit_2", root.transform, PrimitiveType.Cube, new Vector3(0.140f, 0.016f, -0.024f), new Vector3(0.018f, 0.014f, 0.040f), Quaternion.identity, rustIron);
+            }
+
+            GameObject hit = new GameObject("Hitbox");
+            hit.transform.SetParent(root.transform, false);
+            hit.layer = LayerMask.NameToLayer("Trigger");
+            var bc = hit.AddComponent<BoxCollider>();
+            bc.isTrigger = true;
+            bc.center = new Vector3(0f, 0.04f, 0f);
+            bc.size = new Vector3(0.45f, 0.28f, 0.35f);
+
+            var ol = root.AddComponent<Outline>();
+            ol.OutlineWidth = 6f;
+            ol.OutlineColor = new Color(1f, 0.88f, 0.56f);
+
+            var inter = root.AddComponent<Interactable>();
+            inter.SetPromptText(prompt);
+            return root;
         }
 
         private static void QueueDialogue(string speaker, string content, bool sub = true, bool flash = false, float flashLen = 0f)

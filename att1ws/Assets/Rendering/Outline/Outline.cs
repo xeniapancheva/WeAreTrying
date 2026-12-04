@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using UnityEngine;
@@ -200,6 +200,8 @@ public class Outline : MonoBehaviour
         {
 
             // Skip if smooth normals have already been adopted
+            var batchRenderer = meshFilter.GetComponent<Renderer>();
+            if (meshFilter.sharedMesh == null || !meshFilter.sharedMesh.isReadable || (batchRenderer != null && batchRenderer.isPartOfStaticBatch) || meshFilter.sharedMesh.name.StartsWith("Combined Mesh")) { continue; }
             if (!registeredMeshes.Add(meshFilter.sharedMesh))
             {
                 continue;
@@ -226,6 +228,7 @@ public class Outline : MonoBehaviour
         {
 
             // Skip if UV3 has already been reset
+            if (skinnedMeshRenderer.sharedMesh == null || !skinnedMeshRenderer.sharedMesh.isReadable) { continue; }
             if (!registeredMeshes.Add(skinnedMeshRenderer.sharedMesh))
             {
                 continue;

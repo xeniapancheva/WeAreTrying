@@ -79,6 +79,7 @@ namespace Ashgrove.Adaptive
             AudioClip jumpscareHitClip = FindAudioClip("SFX_JumpscareHit");
             AudioClip droneStingClip = FindAudioClip("SFX_DroneSting");
             AudioClip windAmbienceClip = FindAudioClip("WindAmbience");
+            AudioClip crowbarPryClip = FindAudioClip("SFX_CrowbarPry");
 
             // 0. Core Telemetry + Brightness Slider + Atmosphere Dressing (scary well, furnished interiors, clean wind ambience)
             var tracker = root.AddComponent<PlayerBehaviorTracker>();
@@ -179,7 +180,8 @@ namespace Ashgrove.Adaptive
                 openDoorClip,
                 whisperClip,
                 carEscapeClip,
-                paperClip
+                paperClip,
+                crowbarPryClip
             );
 
             // Live Debug HUD (F3) & Demo Hotkeys (F5-F10)

@@ -39,7 +39,16 @@ namespace Ashgrove.Adaptive
         [Header("Audio")]
         [SerializeField] private AudioClip staticBurstClip;
 
+        [Header("Dialogue Freeze Toggle")]
+        [Tooltip("If true, Mira pauses during ALL TriggerSequences (including non-blocking chase subtitles). If false, she only pauses when the player is locked (PlayerBlockLayers > 0).")]
+        [SerializeField] private bool pauseDuringNonBlockingTriggers = false;
+
         public KillerFsmState CurrentState { get; private set; } = KillerFsmState.Stalk;
+        public bool PauseDuringNonBlockingTriggers
+        {
+            get => pauseDuringNonBlockingTriggers;
+            set => pauseDuringNonBlockingTriggers = value;
+        }
         public bool HasLineOfSight { get; private set; }
         public float DistanceToPlayer { get; private set; }
         public float CurrentTargetSpeed { get; private set; }
@@ -158,8 +167,11 @@ namespace Ashgrove.Adaptive
             if (playerTransform == null || agent == null || !agent.isOnNavMesh)
                 return;
 
-            // Pause pursuit movement during story dialogues / cutscenes so the player is never unfairly caught while locked
-            if (MainManager.Instance.IsExecutingTriggers)
+            // Always pause if player controls are locked (notes/keypad/cutscenes);
+            // optionally also pause during non-blocking flash subtitles when pauseDuringNonBlockingTriggers is enabled.
+            bool shouldFreeze = MainManager.Instance.PlayerBlockLayers > 0 ||
+                                (pauseDuringNonBlockingTriggers && MainManager.Instance.IsExecutingTriggers);
+            if (shouldFreeze)
             {
                 agent.isStopped = true;
                 return;

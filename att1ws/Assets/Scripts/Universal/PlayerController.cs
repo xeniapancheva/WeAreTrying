@@ -112,18 +112,18 @@ public class PlayerController : MonoBehaviour
 
     private float curSpeed = 0f;
 
-    private float camHeight = 1.75f;
-    private float standHeight = 2f;
-    private float crouchHeight = 1f;
-    private float standCamHeight = 1.75f;
-    private float crouchCamHeight = 0.9f;
+    private float camHeight = 1.52f;
+    private float standHeight = 1.76f;
+    private float crouchHeight = 0.95f;
+    private float standCamHeight = 1.52f;
+    private float crouchCamHeight = 0.80f;
     private float crouchProgress = 0f;
 
     private float jumpStrength = 3.8f;
     private float gravity = -12f;
     private float groundGravity = -2f;
 
-    private float reachRange = 1.5f;
+    private float reachRange = 2.15f;
     private float sensitivity = 5f;
 
     public PlayerCanDo CanDo = new PlayerCanDo();
@@ -161,6 +161,10 @@ public class PlayerController : MonoBehaviour
     {
         playerAd = GetComponent<AudioSource>();
         controller = GetComponent<CharacterController>();
+        controller.height = standHeight;
+        controller.center = Vector3.up * standHeight * 0.5f;
+        if (playerCam != null)
+            playerCam.localPosition = Vector3.up * standCamHeight;
         camPanTilt = playerCam.GetComponent<CinemachinePanTilt>();
         camBob = playerCam.GetComponent<CinemachineBasicMultiChannelPerlin>();
         camController = playerCam.GetComponent<CinemachineInputAxisController>();
@@ -372,7 +376,7 @@ public class PlayerController : MonoBehaviour
     private void HandleInteractions()
     {
         if (CanDo.Interact &&
-            !MainManager.Instance.IsExecutingTriggers &&
+            MainManager.Instance.PlayerBlockLayers == 0 &&
             Physics.Raycast(playerCam.position, playerCam.forward, out RaycastHit hit, reachRange, ~ignoreLayer))
         {
             newItem = hit.collider.GetComponentInParent<Interactable>();
@@ -453,31 +457,154 @@ public class PlayerController : MonoBehaviour
         controller.enabled = true;
     }
 
+    private Coroutine lookAtRoutine;
+    private bool cameraLockActive;
+    private bool preLockCanLook = true;
+    private bool preLockCanMove = true;
+
     public void LookAt(Vector3 position, float l)
     {
-        Quaternion rotation = Quaternion.LookRotation(position - playerCam.position);
-
-        StartCoroutine(TurnTo(rotation, l));
+        if (lookAtRoutine != null) StopCoroutine(lookAtRoutine);
+        lookAtRoutine = StartCoroutine(TurnToPositionRoutine(position, Mathf.Max(0.02f, l)));
     }
 
-    private IEnumerator TurnTo(Quaternion goal, float l)
+    /// <summary>
+    /// Smoothly snaps and holds the camera locked onto a moving Transform (e.g. Mira during scares/cutscenes or rising soul light).
+    /// Suppresses mouse fighting during the lock; pass holdDuration &lt; 0 to hold until ReleaseCameraLock() or next Lock call.
+    /// </summary>
+    public void LockCameraOnTarget(
+        Transform target,
+        Vector3 worldOffset,
+        float turnDuration,
+        float holdDuration,
+        bool lockMovement = false,
+        bool restoreControlsAfter = true)
     {
+        if (target == null) return;
+        if (lookAtRoutine != null) StopCoroutine(lookAtRoutine);
+        lookAtRoutine = StartCoroutine(CameraLockRoutine(target, Vector3.zero, worldOffset, turnDuration, holdDuration, lockMovement, restoreControlsAfter));
+    }
+
+    /// <summary>
+    /// Smoothly snaps and holds the camera locked onto a fixed world position.
+    /// </summary>
+    public void LockCameraOnPosition(
+        Vector3 worldPos,
+        float turnDuration,
+        float holdDuration,
+        bool lockMovement = false,
+        bool restoreControlsAfter = true)
+    {
+        if (lookAtRoutine != null) StopCoroutine(lookAtRoutine);
+        lookAtRoutine = StartCoroutine(CameraLockRoutine(null, worldPos, Vector3.zero, turnDuration, holdDuration, lockMovement, restoreControlsAfter));
+    }
+
+    public void ReleaseCameraLock(bool restoreLook = true, bool restoreMove = true)
+    {
+        if (lookAtRoutine != null)
+        {
+            StopCoroutine(lookAtRoutine);
+            lookAtRoutine = null;
+        }
+        if (cameraLockActive)
+        {
+            cameraLockActive = false;
+            if (restoreLook) CanDo.Look = preLockCanLook;
+            if (restoreMove) CanDo.Move = preLockCanMove;
+        }
+    }
+
+    private void ComputeLookAngles(Vector3 worldTarget, out float tiltX, out float panY)
+    {
+        Vector3 dir = worldTarget - playerCam.position;
+        if (dir.sqrMagnitude < 0.0001f)
+        {
+            tiltX = camPanTilt.TiltAxis.Value;
+            panY = camPanTilt.PanAxis.Value;
+            return;
+        }
+        Vector3 euler = Quaternion.LookRotation(dir.normalized, Vector3.up).eulerAngles;
+        float rawX = euler.x > 180f ? euler.x - 360f : euler.x;
+        tiltX = Mathf.Clamp(rawX, -80f, 80f);
+        panY = euler.y;
+    }
+
+    private IEnumerator TurnToPositionRoutine(Vector3 position, float l)
+    {
+        ComputeLookAngles(position, out float endX, out float endY);
         float startX = camPanTilt.TiltAxis.Value;
         float startY = camPanTilt.PanAxis.Value;
-        float endX = goal.eulerAngles.x;
-        float endY = goal.eulerAngles.y;
 
-        float t = 0;
+        float t = 0f;
         while (t < l)
         {
-            camPanTilt.TiltAxis.Value = Mathf.LerpAngle(startX, endX, t / l);
-            camPanTilt.PanAxis.Value = Mathf.LerpAngle(startY, endY, t / l);
             t += Time.deltaTime;
+            float u = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(t / l));
+            camPanTilt.TiltAxis.Value = Mathf.Lerp(startX, endX, u);
+            camPanTilt.PanAxis.Value = Mathf.LerpAngle(startY, endY, u);
             yield return null;
         }
 
-        camPanTilt.TiltAxis.Value = Mathf.LerpAngle(startX, endX, t / l);
-        camPanTilt.PanAxis.Value = Mathf.LerpAngle(startY, endY, t / l);
+        camPanTilt.TiltAxis.Value = endX;
+        camPanTilt.PanAxis.Value = endY;
+        lookAtRoutine = null;
+    }
+
+    private IEnumerator CameraLockRoutine(
+        Transform target,
+        Vector3 fixedWorldPos,
+        Vector3 worldOffset,
+        float turnDuration,
+        float holdDuration,
+        bool lockMovement,
+        bool restoreControlsAfter)
+    {
+        if (!cameraLockActive)
+        {
+            preLockCanLook = CanDo.Look;
+            preLockCanMove = CanDo.Move;
+            cameraLockActive = true;
+        }
+
+        CanDo.Look = false;
+        if (lockMovement) CanDo.Move = false;
+
+        float startX = camPanTilt.TiltAxis.Value;
+        float startY = camPanTilt.PanAxis.Value;
+        float turnLen = Mathf.Max(0.02f, turnDuration);
+
+        float t = 0f;
+        while (t < turnLen)
+        {
+            t += Time.deltaTime;
+            float u = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(t / turnLen));
+            Vector3 goalPos = target != null ? (target.position + worldOffset) : fixedWorldPos;
+            ComputeLookAngles(goalPos, out float endX, out float endY);
+            camPanTilt.TiltAxis.Value = Mathf.Lerp(startX, endX, u);
+            camPanTilt.PanAxis.Value = Mathf.LerpAngle(startY, endY, u);
+            yield return null;
+        }
+
+        // Hold & smoothly track live target motion
+        float held = 0f;
+        while (holdDuration < 0f || held < holdDuration)
+        {
+            Vector3 goalPos = target != null ? (target.position + worldOffset) : fixedWorldPos;
+            ComputeLookAngles(goalPos, out float endX, out float endY);
+            float trackFactor = 1f - Mathf.Exp(-14f * Time.deltaTime);
+            camPanTilt.TiltAxis.Value = Mathf.Lerp(camPanTilt.TiltAxis.Value, endX, trackFactor);
+            camPanTilt.PanAxis.Value = Mathf.LerpAngle(camPanTilt.PanAxis.Value, endY, trackFactor);
+            held += Time.deltaTime;
+            yield return null;
+        }
+
+        if (restoreControlsAfter)
+        {
+            cameraLockActive = false;
+            CanDo.Look = preLockCanLook;
+            if (lockMovement) CanDo.Move = preLockCanMove;
+        }
+        lookAtRoutine = null;
     }
 
     public void CanLook(bool can) => CanDo.Look = can;

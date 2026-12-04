@@ -56,6 +56,7 @@ public class KillerAI : MonoBehaviour
     private void Update()
     {
         if (MainManager.Instance.IsPaused || isKilling) return;
+        if (agent == null || !agent.enabled || !agent.isOnNavMesh) return;
 
         if (!ExternalControl)
             agent.SetDestination(player.position);
@@ -77,11 +78,13 @@ public class KillerAI : MonoBehaviour
 
         effectsPlayer.PlayOneShot(jumpScareEffect);
 
-        agent.isStopped = true;
+        if (agent != null && agent.enabled && agent.isOnNavMesh)
+            agent.isStopped = true;
 
         brain.DefaultBlend = blendStyle;
         jumpscareCamera.SetActive(true);
-        ((MonoBehaviour)brain.ActiveVirtualCamera).gameObject.SetActive(false);
+        if (brain.ActiveVirtualCamera is MonoBehaviour activeCam && activeCam != null)
+            activeCam.gameObject.SetActive(false);
 
         MainManager.Instance.BlockPlayer(true);
 
