@@ -17,16 +17,23 @@ namespace Ashgrove.Adaptive
         public bool IsLocked { get; private set; } = true;
         public bool IsAnimating { get; private set; }
 
-        public Interactable HatchInteractable { get; private set; }
+        [Header("Hatch Parts")]
+        [SerializeField] private Transform leftHingePivot;
+        [SerializeField] private Transform rightHingePivot;
+        [SerializeField] private GameObject padlockGroup;
+        [SerializeField] private Collider wellTopLidCollider;
+        [SerializeField] private Interactable hatchInteractable;
 
-        private Transform leftHingePivot;
-        private Transform rightHingePivot;
-        private GameObject padlockGroup;
-        private Collider wellTopLidCollider;
-        private Material depthMaterial;
-        private Light deepGlowLight;
-        private AudioClip creakClip;
-        private AudioClip unlockClip;
+        [Header("Depth & Soul VFX")]
+        [SerializeField] private Material depthMaterial;
+        [SerializeField] private Material soulWispMaterial;
+        [SerializeField] private Light deepGlowLight;
+
+        [Header("Audio")]
+        [SerializeField] private AudioClip creakClip;
+        [SerializeField] private AudioClip unlockClip;
+
+        public Interactable HatchInteractable => hatchInteractable;
 
         private const float ClosedAngleZ = 0f;
         private const float LeftOpenAngleZ = 102f;
@@ -34,6 +41,13 @@ namespace Ashgrove.Adaptive
 
         private Coroutine swingRoutine;
         private Coroutine soulRoutine;
+
+        private void Awake()
+        {
+            IsLocked = true;
+            IsOpen = false;
+            ApplyInstantState();
+        }
 
         public void Initialize(
             Transform leftHinge,
@@ -52,7 +66,7 @@ namespace Ashgrove.Adaptive
             wellTopLidCollider = lidCol;
             depthMaterial = depthMat;
             deepGlowLight = glowLight;
-            HatchInteractable = interactable;
+            hatchInteractable = interactable;
             creakClip = creak;
             unlockClip = unlock;
 
@@ -167,12 +181,9 @@ namespace Ashgrove.Adaptive
             wisp.transform.position = new Vector3(0f, 0.55f, 0f);
             wisp.transform.localScale = new Vector3(0.36f, 0.54f, 0.36f);
 
-            Shader ps1 = Shader.Find("PS1/Lit");
-            wispMat = new Material(ps1 != null ? ps1 : Shader.Find("Universal Render Pipeline/Lit"));
-            wispMat.SetColor("_BaseColor", new Color(0.82f, 0.94f, 1f, 1f));
-            wispMat.SetColor("_EmissionColor", new Color(0.86f, 0.96f, 1.0f, 1f) * 2.5f);
+            wispMat = soulWispMaterial;
             var rend = wisp.GetComponent<MeshRenderer>();
-            if (rend != null) rend.sharedMaterial = wispMat;
+            if (rend != null && wispMat != null) rend.sharedMaterial = wispMat;
 
             wispLight = wisp.AddComponent<Light>();
             wispLight.type = LightType.Point;
@@ -216,7 +227,6 @@ namespace Ashgrove.Adaptive
 
             ActiveSoulWisp = null;
             Destroy(wisp);
-            Destroy(wispMat);
             soulRoutine = null;
         }
 

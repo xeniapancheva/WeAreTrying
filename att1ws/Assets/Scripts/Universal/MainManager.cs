@@ -308,15 +308,25 @@ public class MainManager : MonoBehaviour
         SaveData();
     }
 
+    private Material cachedGameViewMat;
+
     public void ApplyBrightness(float brightness)
     {
         float clamped = Mathf.Clamp(brightness, 0.7f, 1.9f);
-        var mats = Resources.FindObjectsOfTypeAll<Material>();
-        for (int i = 0; i < mats.Length; i++)
+        if (cachedGameViewMat == null)
         {
-            if (mats[i] != null && mats[i].shader != null && mats[i].shader.name == "PS1/GameView")
-                mats[i].SetFloat("_Brightness", clamped);
+            var mats = Resources.FindObjectsOfTypeAll<Material>();
+            for (int i = 0; i < mats.Length; i++)
+            {
+                if (mats[i] != null && mats[i].shader != null && mats[i].shader.name == "PS1/GameView")
+                {
+                    cachedGameViewMat = mats[i];
+                    break;
+                }
+            }
         }
+        if (cachedGameViewMat != null)
+            cachedGameViewMat.SetFloat("_Brightness", clamped);
     }
 
     private float ToDb(float volume) => volume <= 0.0001f ? -80f : 20f * Mathf.Log10(volume);

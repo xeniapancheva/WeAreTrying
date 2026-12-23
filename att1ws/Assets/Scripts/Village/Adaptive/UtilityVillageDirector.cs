@@ -32,16 +32,17 @@ namespace Ashgrove.Adaptive
         public string LastActionDescription { get; private set; } = "Observing...";
         public float LostThresholdSeconds { get => lostThresholdSeconds; set => lostThresholdSeconds = Mathf.Max(5f, value); }
 
-        private BinaryMovement gateLeaf;
-        private BinaryMovement wardenDoor;
-        private BinaryMovement wardenShutter;
-        private AudioSource distantBellSource;
-        private AudioClip bellClip;
-        private AudioClip breathingClip;
-        private AudioClip whisperClip;
-        private AudioClip tvStaticClip;
-        private Transform streetLampsRoot;
-        private GameObject litWindowsRoot;
+        [Header("Scene References")]
+        [SerializeField] private BinaryMovement gateLeaf;
+        [SerializeField] private BinaryMovement wardenDoor;
+        [SerializeField] private BinaryMovement wardenShutter;
+        [SerializeField] private AudioSource distantBellSource;
+        [SerializeField] private AudioClip bellClip;
+        [SerializeField] private AudioClip breathingClip;
+        [SerializeField] private AudioClip whisperClip;
+        [SerializeField] private AudioClip tvStaticClip;
+        [SerializeField] private Transform streetLampsRoot;
+        [SerializeField] private GameObject litWindowsRoot;
 
         private float evalTimer;
         private bool extraAlleyLoopUsed;
@@ -196,10 +197,10 @@ namespace Ashgrove.Adaptive
         {
             Vector3 p = tracker.Player.transform.position;
 
-            // Breathing sound when quietly exploring near North House
-            if (Vector3.Distance(p, new Vector3(2f, 0f, 15f)) < 9f && breathingClip != null)
+            // Breathing sound routed through MainManager AudioMixer when quietly exploring near North House
+            if (Vector3.Distance(p, new Vector3(2f, 0f, 15f)) < 9f && breathingClip != null && MainManager.Instance != null)
             {
-                AudioSource.PlayClipAtPoint(breathingClip, new Vector3(0.5f, 1.5f, 15f), 0.75f);
+                MainManager.Instance.PlayEffect(breathingClip);
                 LastActionDescription = "Suspense -> Breathing from North House";
                 return true;
             }

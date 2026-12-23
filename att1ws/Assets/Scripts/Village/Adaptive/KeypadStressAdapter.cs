@@ -20,30 +20,27 @@ namespace Ashgrove.Adaptive
         public int WrongAttempts { get; private set; }
         public bool IsLockedOut => keypad != null && keypad.IsTemporarilyLocked;
 
-        private FourDigitKeypad keypad;
-        private LightFlicker shedDoorLamp;
-        private GameObject alleyFigure;
-        private AudioClip lampFlickerClip;
-        private AudioClip whisperClip;
+        [Header("Scene References")]
+        [SerializeField] private FourDigitKeypad keypad;
+        [SerializeField] private LightFlicker shedDoorLamp;
+        [SerializeField] private GameObject alleyFigure;
+        [SerializeField] private AudioClip lampFlickerClip;
+        [SerializeField] private AudioClip whisperClip;
+
         private AudioSource sideSource;
         private Coroutine apparitionRoutine;
 
-        public void Configure(FourDigitKeypad kp, LightFlicker doorLamp, GameObject figure, AudioClip flickerClip, AudioClip whispers)
+        private void Start()
+        {
+            BindKeypadAndAudio();
+        }
+
+        private void BindKeypadAndAudio()
         {
             if (keypad != null)
             {
                 keypad.OnWrongAttempt -= HandleWrongAttempt;
                 keypad.OnCorrectAttempt -= HandleCorrectAttempt;
-            }
-
-            keypad = kp;
-            shedDoorLamp = doorLamp;
-            alleyFigure = figure;
-            lampFlickerClip = flickerClip;
-            whisperClip = whispers;
-
-            if (keypad != null)
-            {
                 keypad.OnWrongAttempt += HandleWrongAttempt;
                 keypad.OnCorrectAttempt += HandleCorrectAttempt;
             }
@@ -58,6 +55,22 @@ namespace Ashgrove.Adaptive
                 sideSource.maxDistance = 20f;
                 sideSource.playOnAwake = false;
             }
+        }
+
+        public void Configure(FourDigitKeypad kp, LightFlicker doorLamp, GameObject figure, AudioClip flickerClip, AudioClip whispers)
+        {
+            if (keypad != null)
+            {
+                keypad.OnWrongAttempt -= HandleWrongAttempt;
+                keypad.OnCorrectAttempt -= HandleCorrectAttempt;
+            }
+
+            keypad = kp;
+            shedDoorLamp = doorLamp;
+            alleyFigure = figure;
+            lampFlickerClip = flickerClip;
+            whisperClip = whispers;
+            BindKeypadAndAudio();
         }
 
         private void OnDisable()

@@ -14,25 +14,35 @@ namespace Ashgrove.Adaptive
         [Header("DDA Settings")]
         [SerializeField] private float speedPenaltyPerExtraDeath = 0.35f;
         [SerializeField] private float maxSpeedPenalty = 0.70f;
-        [SerializeField] private float closedGateHeadStartSeconds = 1.5f;
         [SerializeField] private float gateLockDuration = 6.0f;
+
+        [Header("Scene References")]
+        [SerializeField] private KillerAI killerAI;
+        [SerializeField] private AdaptiveKillerAI adaptiveKiller;
+        [SerializeField] private BinaryMovement gateLeaf;
+        [SerializeField] private LightFlicker gateLamp;
+        [SerializeField] private GameObject roadFigure;
+        [SerializeField] private AudioClip bringItBackClip;
+        [SerializeField] private AudioClip youCameBackClip;
 
         public float ActiveDdaSpeedPenalty { get; private set; }
         public bool GateBeaconProtected { get; private set; }
         public bool FleeInterceptionTriggered { get; private set; }
         public string StatusNote { get; private set; } = "First visit";
 
-        private KillerAI killerAI;
-        private AdaptiveKillerAI adaptiveKiller;
-        private BinaryMovement gateLeaf;
-        private LightFlicker gateLamp;
-        private GameObject roadFigure;
-        private AudioClip bringItBackClip;
-        private AudioClip youCameBackClip;
-
         private bool ritualCompleted;
         private bool deathMemoryWhisperPlayed;
         private float lingerAtGateTimer;
+
+        private void Start()
+        {
+            if (killerAI != null)
+            {
+                killerAI.OnPlayerCaught -= HandlePlayerCaught;
+                killerAI.OnPlayerCaught += HandlePlayerCaught;
+            }
+            ApplyStartOfRunMemory();
+        }
 
         public void Configure(
             KillerAI killer,

@@ -31,19 +31,20 @@ namespace Ashgrove.Adaptive
         public ApparitionGazeTarget ActiveTarget { get; private set; }
         public float AppliedGlitchNormalized { get; private set; }
 
-        private readonly List<ApparitionGazeTarget> targets = new List<ApparitionGazeTarget>();
+        [Header("Scene Targets")]
+        [SerializeField] private List<ApparitionGazeTarget> targets = new List<ApparitionGazeTarget>();
+
         private AudioSource whisperSource;
         private bool ownsGlitchOverride;
         private bool isBurstRunning;
 
-        public void Configure(IEnumerable<ApparitionGazeTarget> gazeTargets, AudioClip shortGlitch, AudioClip whisper)
+        private void Start()
         {
-            targets.Clear();
-            if (gazeTargets != null)
-                targets.AddRange(gazeTargets);
-            shortGlitchClip = shortGlitch;
-            whisperClip = whisper;
+            EnsureWhisperSource();
+        }
 
+        private void EnsureWhisperSource()
+        {
             if (whisperSource == null)
             {
                 whisperSource = gameObject.AddComponent<AudioSource>();
@@ -53,6 +54,16 @@ namespace Ashgrove.Adaptive
                 whisperSource.volume = 0f;
             }
             whisperSource.clip = whisperClip;
+        }
+
+        public void Configure(IEnumerable<ApparitionGazeTarget> gazeTargets, AudioClip shortGlitch, AudioClip whisper)
+        {
+            targets.Clear();
+            if (gazeTargets != null)
+                targets.AddRange(gazeTargets);
+            shortGlitchClip = shortGlitch;
+            whisperClip = whisper;
+            EnsureWhisperSource();
         }
 
         public void RegisterTarget(ApparitionGazeTarget target)

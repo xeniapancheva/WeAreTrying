@@ -22,6 +22,7 @@ namespace Ashgrove.Adaptive
         [SerializeField] private float fogTransitionSpeed = 6f;
 
         [Header("Lamp Reaction")]
+        [SerializeField] private Transform streetLampsRoot;
         [SerializeField] private float maxLampDistance = 16f;
         [SerializeField] private AudioClip lampFlickerClip;
 
@@ -31,6 +32,12 @@ namespace Ashgrove.Adaptive
 
         private readonly List<LightFlicker> streetLamps = new List<LightFlicker>();
         private LightFlicker extinguishedLamp;
+
+        private void Start()
+        {
+            if (streetLamps.Count == 0 && streetLampsRoot != null)
+                streetLamps.AddRange(streetLampsRoot.GetComponentsInChildren<LightFlicker>(true));
+        }
 
         public void Configure(Transform lampsRoot, AudioClip flickerClip)
         {

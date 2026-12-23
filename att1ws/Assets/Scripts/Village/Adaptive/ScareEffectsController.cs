@@ -14,15 +14,18 @@ namespace Ashgrove.Adaptive
     {
         public static ScareEffectsController Instance { get; private set; }
 
-        private Image flashOverlay;
-        private AudioSource scareAudio;
-        private AudioClip jumpscareHitClip;
-        private AudioClip droneStingClip;
-        private AudioClip tvStaticClip;
-        private AudioClip whisperClip;
+        [Header("Scene & UI References")]
+        [SerializeField] private Image flashOverlay;
+        [SerializeField] private GameObject phoneFigure;
+        [SerializeField] private KillerAI killerAI;
 
-        private GameObject phoneFigure;
-        private KillerAI killerAI;
+        [Header("Scare Audio Clips")]
+        [SerializeField] private AudioClip jumpscareHitClip;
+        [SerializeField] private AudioClip droneStingClip;
+        [SerializeField] private AudioClip tvStaticClip;
+        [SerializeField] private AudioClip whisperClip;
+
+        private AudioSource scareAudio;
         private CinemachineCamera playerVcam;
         private float defaultFov = 60f;
         private bool phoneFigureWasActive;
@@ -33,25 +36,18 @@ namespace Ashgrove.Adaptive
             Instance = this;
         }
 
-        public void Configure(
-            GameObject pFigure,
-            KillerAI killer,
-            AudioClip hitClip,
-            AudioClip droneClip,
-            AudioClip staticClip,
-            AudioClip whispers)
+        private void Start()
         {
-            phoneFigure = pFigure;
-            if (killerAI != null)
-                killerAI.OnPlayerCaught -= HandleKillerCaught;
-            killerAI = killer;
-            if (killerAI != null)
-                killerAI.OnPlayerCaught += HandleKillerCaught;
+            BindRuntimeComponents();
+        }
 
-            jumpscareHitClip = hitClip;
-            droneStingClip = droneClip;
-            tvStaticClip = staticClip;
-            whisperClip = whispers;
+        private void BindRuntimeComponents()
+        {
+            if (killerAI != null)
+            {
+                killerAI.OnPlayerCaught -= HandleKillerCaught;
+                killerAI.OnPlayerCaught += HandleKillerCaught;
+            }
 
             if (scareAudio == null)
             {
@@ -61,15 +57,38 @@ namespace Ashgrove.Adaptive
                 scareAudio.volume = 1f;
             }
 
-            CreateFlashOverlay();
+            if (flashOverlay == null)
+                CreateFlashOverlay();
 
             var player = PlayerBehaviorTracker.Instance != null ? PlayerBehaviorTracker.Instance.Player : null;
+            if (player == null && MainManager.Instance != null) player = MainManager.Instance.Player;
             if (player != null && player.PlayerCamera != null)
             {
                 playerVcam = player.PlayerCamera.GetComponent<CinemachineCamera>();
                 if (playerVcam != null)
                     defaultFov = playerVcam.Lens.FieldOfView;
             }
+        }
+
+        public void Configure(
+            GameObject pFigure,
+            KillerAI killer,
+            AudioClip hitClip,
+            AudioClip droneClip,
+            AudioClip staticClip,
+            AudioClip whispers)
+        {
+            if (killerAI != null)
+                killerAI.OnPlayerCaught -= HandleKillerCaught;
+
+            phoneFigure = pFigure;
+            killerAI = killer;
+            jumpscareHitClip = hitClip;
+            droneStingClip = droneClip;
+            tvStaticClip = staticClip;
+            whisperClip = whispers;
+
+            BindRuntimeComponents();
         }
 
         private void OnDisable()

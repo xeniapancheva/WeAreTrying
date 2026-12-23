@@ -12,20 +12,36 @@ namespace Ashgrove.Adaptive
     {
         [SerializeField] private bool showOnStart = false;
 
+        [Header("Scene System References")]
+        [SerializeField] private NoiseFogAdapter noiseFog;
+        [SerializeField] private GazeGlitchAdapter gazeGlitch;
+        [SerializeField] private KeypadStressAdapter keypadStress;
+        [SerializeField] private AdaptiveKillerAI killerFsm;
+        [SerializeField] private UtilityVillageDirector director;
+        [SerializeField] private RunMemoryDDA runMemory;
+        [SerializeField] private VillageStoryController story;
+        [SerializeField] private GameObject roadFigure;
+
         private bool visible;
         private bool fastDemoLostTimer;
 
-        private NoiseFogAdapter noiseFog;
-        private GazeGlitchAdapter gazeGlitch;
-        private KeypadStressAdapter keypadStress;
-        private AdaptiveKillerAI killerFsm;
-        private UtilityVillageDirector director;
-        private RunMemoryDDA runMemory;
-        private ExpandedStoryController story;
-        private GameObject roadFigure;
-
+        private Texture2D boxTexture;
         private GUIStyle boxStyle;
         private GUIStyle textStyle;
+
+        private void Awake()
+        {
+            visible = showOnStart;
+        }
+
+        private void OnDestroy()
+        {
+            if (boxTexture != null)
+            {
+                Destroy(boxTexture);
+                boxTexture = null;
+            }
+        }
 
         public void Configure(
             NoiseFogAdapter m1,
@@ -34,7 +50,7 @@ namespace Ashgrove.Adaptive
             AdaptiveKillerAI m4,
             UtilityVillageDirector m5,
             RunMemoryDDA m6,
-            ExpandedStoryController storyCtrl,
+            VillageStoryController storyCtrl,
             GameObject rFig)
         {
             noiseFog = m1;
@@ -112,14 +128,14 @@ namespace Ashgrove.Adaptive
             // F10: Grant True Ending items & teleport to Well
             if (kb.f10Key.wasPressedThisFrame)
             {
-                if (!MainManager.Instance.HasItem(ExpandedStoryController.ItemCrowbar))
-                    MainManager.Instance.AddItem(ExpandedStoryController.ItemCrowbar);
-                if (!MainManager.Instance.HasItem(ExpandedStoryController.ItemCouncilKey))
-                    MainManager.Instance.AddItem(ExpandedStoryController.ItemCouncilKey);
-                if (!MainManager.Instance.HasItem(ExpandedStoryController.ItemLocket))
-                    MainManager.Instance.AddItem(ExpandedStoryController.ItemLocket);
-                if (!MainManager.Instance.HasItem(ExpandedStoryController.ItemWellHatchKey))
-                    MainManager.Instance.AddItem(ExpandedStoryController.ItemWellHatchKey);
+                if (!MainManager.Instance.HasItem(VillageStoryController.ItemCrowbar))
+                    MainManager.Instance.AddItem(VillageStoryController.ItemCrowbar);
+                if (!MainManager.Instance.HasItem(VillageStoryController.ItemCouncilKey))
+                    MainManager.Instance.AddItem(VillageStoryController.ItemCouncilKey);
+                if (!MainManager.Instance.HasItem(VillageStoryController.ItemLocket))
+                    MainManager.Instance.AddItem(VillageStoryController.ItemLocket);
+                if (!MainManager.Instance.HasItem(VillageStoryController.ItemWellHatchKey))
+                    MainManager.Instance.AddItem(VillageStoryController.ItemWellHatchKey);
                 player.SetPosition(new Vector3(0f, 0.1f, -4.5f));
             }
         }
@@ -130,8 +146,9 @@ namespace Ashgrove.Adaptive
 
             if (boxStyle == null)
             {
+                boxTexture = MakeTex(2, 2, new Color(0.05f, 0.07f, 0.11f, 0.86f));
                 boxStyle = new GUIStyle(GUI.skin.box);
-                boxStyle.normal.background = MakeTex(2, 2, new Color(0.05f, 0.07f, 0.11f, 0.86f));
+                boxStyle.normal.background = boxTexture;
                 textStyle = new GUIStyle(GUI.skin.label)
                 {
                     fontSize = 13,
