@@ -25,6 +25,31 @@ public class PickUpItem : MonoBehaviour
     private Transform[] allTransforms;
     private Collider[] allColliders;
 
+    public string ItemName => itemName;
+    public bool UsesPlayerHold => playerHold != null;
+
+    public void AttachToHoldSilent()
+    {
+        if (playerHold == null) return;
+        if (allTransforms == null) allTransforms = gameObject.GetComponentsInChildren<Transform>(true);
+        if (allColliders == null) allColliders = gameObject.GetComponentsInChildren<Collider>(true);
+
+        transform.SetParent(playerHold.transform);
+        transform.localPosition = position;
+        transform.localRotation = rotation;
+        transform.localScale *= scale;
+
+        foreach (Transform t in allTransforms)
+            t.gameObject.layer = playerHold.layer;
+
+        foreach (Collider c in allColliders)
+            c.enabled = false;
+
+        pickedUpBefore = true;
+        if (putDownItem != null)
+            putDownItem.gameObject.SetActive(true);
+    }
+
     private void Awake()
     {
         allTransforms = gameObject.GetComponentsInChildren<Transform>(true);

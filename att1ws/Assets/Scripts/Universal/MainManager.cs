@@ -94,7 +94,12 @@ public class MainManager : MonoBehaviour
     public GameData Data { get; private set; } = new GameData();
     public int PlayerBlockLayers { get; private set; } = 0;
     public bool IsExecutingTriggers { get; private set; } = false;
+    public bool IsDialogueActive { get; private set; } = false;
     public bool IsPaused { get; private set; } = false;
+    public bool ShouldSuppressMouseInteract => IsDialogueActive || Time.unscaledTime < dialogueInputSuppressUntil;
+    public IReadOnlyList<string> CurrentInventory => inventory;
+
+    private float dialogueInputSuppressUntil = -10f;
 
     private int pauseBlockLayers = 0;
 
@@ -153,8 +158,15 @@ public class MainManager : MonoBehaviour
 
         PlayMusic(backGroundMusic);
 
-        foreach (Trigger trig in startTriggers)
-            triggers.Add(trig);
+        if (Ashgrove.Adaptive.VillageSaveSystem.PendingContinueLoad && Ashgrove.Adaptive.VillageSaveSystem.HasSave())
+        {
+            if (screen != null) screen.color = Color.clear;
+        }
+        else
+        {
+            foreach (Trigger trig in startTriggers)
+                triggers.Add(trig);
+        }
     }
 
     private void OnEnable()
@@ -238,6 +250,8 @@ public class MainManager : MonoBehaviour
     {
         if (pauseBlockLayers > 0 || IsPaused) return;
 
+        Ashgrove.Adaptive.VillageSaveSystem.SaveCheckpoint();
+
         IsPaused = true;
         pausedScreen.SetActive(true);
 
@@ -264,6 +278,7 @@ public class MainManager : MonoBehaviour
 
     public void ReturnToMainMenu()
     {
+        Ashgrove.Adaptive.VillageSaveSystem.SaveCheckpoint();
         StartCoroutine(LoadMainMenu());
     }
 
@@ -408,6 +423,24 @@ public class MainManager : MonoBehaviour
     public void AddTask(string s)
     {
         s = ShortenTaskText(s);
+        if (string.IsNullOrEmpty(s)) return;
+
+        // Auto-clear superseded early tasks so "Find a telephone" never lingers if player skips NoticeBoard
+        if (s != "Find a telephone" && (
+            s == "Post office key (warden's house)" ||
+            s == "Use post office telephone" ||
+            s == "Shed code: 0413" ||
+            s.Contains("Old Thomas") ||
+            s.Contains("9th grave") ||
+            s.Contains("Council house")))
+        {
+            tasks.Remove("Find a telephone");
+        }
+        if (s == "Use post office telephone" || s == "Shed code: 0413")
+            tasks.Remove("Post office key (warden's house)");
+        if (s == "Shed code: 0413")
+            tasks.Remove("Use post office telephone");
+
         if (!tasks.Contains(s))
             tasks.Add(s);
         UpdateTask();
@@ -417,9 +450,44 @@ public class MainManager : MonoBehaviour
     public void RemoveTask(string s)
     {
         s = ShortenTaskText(s);
-        tasks.Remove(s);
+        if (!tasks.Remove(s) && !string.IsNullOrEmpty(s))
+        {
+            for (int i = tasks.Count - 1; i >= 0; i--)
+            {
+                if (string.Equals(tasks[i], s, System.StringComparison.OrdinalIgnoreCase))
+                    tasks.RemoveAt(i);
+            }
+        }
         UpdateTask();
         OnTaskChanged?.Invoke(s, false);
+    }
+
+    public void RestoreTasksSilent(IEnumerable<string> savedTasks)
+    {
+        tasks.Clear();
+        if (savedTasks != null)
+        {
+            foreach (string t in savedTasks)
+            {
+                string norm = ShortenTaskText(t);
+                if (!string.IsNullOrEmpty(norm) && !tasks.Contains(norm))
+                    tasks.Add(norm);
+            }
+        }
+        UpdateTask();
+    }
+
+    public void RestoreInventorySilent(IEnumerable<string> savedItems)
+    {
+        inventory.Clear();
+        if (savedItems != null)
+        {
+            foreach (string item in savedItems)
+            {
+                if (!string.IsNullOrEmpty(item))
+                    inventory.Add(item);
+            }
+        }
     }
 
     public void ClearTasks()
@@ -710,6 +778,9 @@ public class MainManager : MonoBehaviour
     private IEnumerator DisplayDialogue(string speaker, string content, bool sub, bool flash, bool skippable, float flashLength)
     {
         cancelCurrentDialogue = false;
+        bool suppressInteractForThisLine = !flash;
+        if (suppressInteractForThisLine)
+            IsDialogueActive = true;
 
         // No player movement slowdown during dialogue lines
         if (player != null)
@@ -773,6 +844,11 @@ public class MainManager : MonoBehaviour
         }
 
         cancelCurrentDialogue = false;
+        if (suppressInteractForThisLine)
+        {
+            IsDialogueActive = false;
+            dialogueInputSuppressUntil = Time.unscaledTime + 0.22f;
+        }
         targetScreen.SetActive(false);
 
         if (player != null)

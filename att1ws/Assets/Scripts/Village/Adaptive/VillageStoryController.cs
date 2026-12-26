@@ -73,11 +73,14 @@ namespace Ashgrove.Adaptive
         public bool ChaseCurseBroken { get; private set; }
         public bool WellFreed { get; private set; }
         public bool DollPlacedOnWell { get; private set; }
+        public bool PostOfficeNoteActivated => postOfficeNoteActivated;
+        public bool Act3Started => act3Started;
 
         private bool postOfficeNoteActivated;
         private bool act3Started;
         private bool endingTriggered;
         private float carBoundaryCooldown;
+        private Coroutine graveFigureHideRoutine;
 
         private void Start()
         {
@@ -87,6 +90,60 @@ namespace Ashgrove.Adaptive
             {
                 MainManager.Instance.OnTaskChanged += HandleTaskChanged;
                 MainManager.Instance.OnInventoryChanged += HandleInventoryChanged;
+            }
+
+            if (VillageSaveSystem.PendingContinueLoad)
+                StartCoroutine(RestoreCheckpointNextFrame());
+        }
+
+        private IEnumerator RestoreCheckpointNextFrame()
+        {
+            yield return null;
+            VillageSaveSystem.TryRestoreSave(this);
+        }
+
+        public void RestoreStoryState(VillageSaveData data)
+        {
+            if (data == null) return;
+            ThomasSpoken = data.thomasSpoken;
+            GravePried = data.gravePried;
+            BoardsPried = data.boardsPried;
+            AbandonedOpened = data.abandonedOpened;
+            postOfficeNoteActivated = data.postOfficeNoteActivated;
+            act3Started = data.act3Started;
+
+            if (MainManager.Instance != null)
+            {
+                if (MainManager.Instance.HasItem(ItemCrowbar) && shedCrowbarInteractable != null)
+                    shedCrowbarInteractable.gameObject.SetActive(false);
+
+                if (MainManager.Instance.HasItem(ItemWellHatchKey) && wellHatchKeyInteractable != null)
+                    wellHatchKeyInteractable.gameObject.SetActive(false);
+            }
+
+            if (GravePried && unmarkedGraveInteractable != null)
+                unmarkedGraveInteractable.SetPromptText("Unmarked Grave (Empty)");
+
+            if (BoardsPried && councilHouseRoot != null)
+            {
+                Transform b1 = councilHouseRoot.Find("CouncilInterior/ExtraBarricade_1");
+                Transform b2 = councilHouseRoot.Find("CouncilInterior/ExtraBarricade_2");
+                if (b1 != null) b1.gameObject.SetActive(false);
+                if (b2 != null) b2.gameObject.SetActive(false);
+                HideShellMaterialSlot(councilHouseRoot, "M_PlanksWall");
+            }
+
+            if (AbandonedOpened)
+            {
+                OpenAbandonedDoorwaySafely(councilHouseRoot);
+                if (councilBoardedDoorInteractable != null) councilBoardedDoorInteractable.gameObject.SetActive(false);
+                if (councilLetterInteractable != null) councilLetterInteractable.gameObject.SetActive(true);
+                if (wellHatchKeyInteractable != null && MainManager.Instance != null && !MainManager.Instance.HasItem(ItemWellHatchKey))
+                    wellHatchKeyInteractable.gameObject.SetActive(true);
+            }
+            else if (BoardsPried && councilBoardedDoorInteractable != null)
+            {
+                councilBoardedDoorInteractable.SetPromptText("Locked Council Door (Need Council Key)");
             }
         }
 
@@ -255,14 +312,18 @@ namespace Ashgrove.Adaptive
 
         private void HandleTaskChanged(string task, bool added)
         {
-            if (!added || string.IsNullOrEmpty(task)) return;
-
-            if (task.Contains("0413") && !postOfficeNoteActivated)
+            if (added && !string.IsNullOrEmpty(task))
             {
-                postOfficeNoteActivated = true;
-                PlayerBehaviorTracker.Instance?.SetAct(2);
-                MainManager.Instance.AddTask(TaskNorthHouse);
+                if (task.Contains("0413") && !postOfficeNoteActivated)
+                {
+                    postOfficeNoteActivated = true;
+                    PlayerBehaviorTracker.Instance?.SetAct(2);
+                    MainManager.Instance.AddTask(TaskNorthHouse);
+                }
             }
+
+            if (!DollPlacedOnWell && !endingTriggered)
+                VillageSaveSystem.SaveCheckpoint();
         }
 
         private void HandleInventoryChanged(string itemName, bool added)
@@ -272,11 +333,18 @@ namespace Ashgrove.Adaptive
                 act3Started = true;
                 PlayerBehaviorTracker.Instance?.SetAct(3);
             }
+
+            if (!DollPlacedOnWell && !endingTriggered)
+                VillageSaveSystem.SaveCheckpoint();
         }
 
         // ------------------------------------------------------------------ Story Interactions
         private void OnInteractNorthHouse()
         {
+            // Never allow knocking on Thomas's door while dialogue is actively playing (prevents LMB line-skip double-trigger)
+            if (MainManager.Instance != null && (MainManager.Instance.IsDialogueActive || MainManager.Instance.IsExecutingTriggers))
+                return;
+
             var tracker = PlayerBehaviorTracker.Instance;
             tracker?.RegisterExploration("House_North/Thomas");
 
@@ -302,15 +370,17 @@ namespace Ashgrove.Adaptive
                 QueueDialogue("Thomas (behind door)", "...You answered that phone? God help you. Did she tell you to open the shed?");
                 QueueDialogue("You", "Yes. She gave me a code—0413. She said if I bring her doll to the well, she'll let me leave.");
                 QueueDialogue("Thomas (behind door)", "She's bound here! The Council padlocked an iron hatch over the well where she died—it didn't stop her spirit from roaming the fog, it just anchored her to this village. If you drop the doll without unlocking that hatch, the gate slams shut.");
+                QueueDialogue("Thomas (behind door)", "If she corners you, ring the old iron warning bell on the northwest square—its chime stuns her for a few seconds and breaks her hold on the village gate.");
                 QueueDialogue("You", "Why is this happening? Who is that girl?");
                 QueueDialogue("Thomas (behind door)", "Mira. Three years ago, on April 14, a dark sedan tore through the fog and struck her by the gate. I saw it from my window—one shattered left headlight speeding back into the woods...");
                 QueueDialogue("You", "...Wait. My left headlight has been cracked for years. I... I don't remember hitting anything.");
                 QueueDialogue("Thomas (behind door)", "...No. That's why your car died right where it did. If you want to break the anchor and free her soul instead of running again, grab the crowbar and ledger page from the shed.");
                 QueueDialogue("Thomas (behind door)", "The Council Key is buried under a loose stone on Mira's unmarked 9th grave in the northwest graveyard—and the Well Hatch Key is locked inside the boarded Council house.");
+                VillageSaveSystem.SaveCheckpoint();
             }
             else
             {
-                QueueDialogue("Thomas (behind door)", "Crowbar in the shed... Council Key under the 9th unmarked grave... Well Hatch Key inside the boarded Council house. Unlock the well and free her.");
+                QueueDialogue("Thomas (behind door)", "Crowbar in the shed... Council Key under the 9th unmarked grave... Well Hatch Key inside the boarded Council house. And if she corners you at the gate, ring the warning bell on the northwest square to stun her and open it.");
             }
         }
 
@@ -352,7 +422,9 @@ namespace Ashgrove.Adaptive
                 }
                 graveFigureObject.SetActive(true);
                 if (pl != null)
-                    pl.LockCameraOnTarget(graveFigureObject.transform, new Vector3(0f, 1.50f, 0f), 0.14f, 1.35f, true, true);
+                    pl.LockCameraOnTarget(graveFigureObject.transform, new Vector3(0f, 1.50f, 0f), 0.12f, 1.05f, true, true);
+                if (graveFigureHideRoutine != null) StopCoroutine(graveFigureHideRoutine);
+                graveFigureHideRoutine = StartCoroutine(HideGraveFigureAfterScare(1.12f));
             }
 
             if (ScareEffectsController.Instance != null)
@@ -362,6 +434,19 @@ namespace Ashgrove.Adaptive
                 unmarkedGraveInteractable.SetPromptText("Unmarked Grave (Empty)");
 
             QueueDialogue("You", "Under the slab: the iron Council Key and Mira's silver locket ('14.04'). Now I can break into the boarded Council house!");
+            VillageSaveSystem.SaveCheckpoint();
+        }
+
+        private IEnumerator HideGraveFigureAfterScare(float delay)
+        {
+            yield return new WaitForSeconds(delay);
+            var pl = PlayerBehaviorTracker.Instance != null ? PlayerBehaviorTracker.Instance.Player : null;
+            if (pl != null) pl.SetDigitalGlitch(0.45f);
+            yield return new WaitForSeconds(0.14f);
+            if (graveFigureObject != null)
+                graveFigureObject.SetActive(false);
+            if (pl != null) pl.SetDigitalGlitch(0f);
+            graveFigureHideRoutine = null;
         }
 
         private void OnInteractBoardedCouncilDoor()
@@ -415,6 +500,7 @@ namespace Ashgrove.Adaptive
             if (wellHatchKeyInteractable != null) wellHatchKeyInteractable.gameObject.SetActive(true);
 
             QueueDialogue("You", "The Council Key turned—the doorway is open! Step inside and check the candlelit table.");
+            VillageSaveSystem.SaveCheckpoint();
         }
 
         private void OnInteractWellHatch()
@@ -462,7 +548,7 @@ namespace Ashgrove.Adaptive
             if (!DollPlacedOnWell)
             {
                 if (bellClip != null) MainManager.Instance.PlayEffect(bellClip);
-                QueueDialogue("You", "An old iron warning bell. Its chime echoed across the whole valley.");
+                QueueDialogue("You", "An old iron warning bell. Its harsh chime echoes across the square—loud enough to stun her for a few seconds and break her hold on the gate.");
                 return;
             }
 
@@ -568,7 +654,7 @@ namespace Ashgrove.Adaptive
 
             MainManager.Instance.ClearTasks();
             MainManager.Instance.AddTask(TaskRunToCar);
-            QueueDialogue("You", "The bell shattered the lock on the gate! RUN TO THE CAR!", true, true, 2.8f);
+            QueueDialogue("You", "The bell stunned her and shattered the lock on the gate! RUN TO THE CAR!", true, true, 2.8f);
         }
 
         private void StartWellLiberationFromHatch()
@@ -788,6 +874,7 @@ namespace Ashgrove.Adaptive
             }
 
             RunMemoryState.ResetSession();
+            VillageSaveSystem.ClearSave();
 
             string description =
                 "The rusted padlock fell away and both wooden shutters swung open. In the thinning fog, Mira's silhouette grew still—and dissolved into the pale light rising from the well.\n\n" +
@@ -840,6 +927,7 @@ namespace Ashgrove.Adaptive
                 MainManager.Instance.PlayEffect(carEscapeClip);
 
             RunMemoryState.ResetSession();
+            VillageSaveSystem.ClearSave();
 
             string description =
                 "Against all reason, the dead engine roared to life on the first try—as if Ashgrove itself let you flee, just to drag you back again. You drove until the sky turned grey and never once looked in the mirror.\n\n" +

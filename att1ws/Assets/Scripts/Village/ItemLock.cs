@@ -23,6 +23,11 @@ public class ItemLock : MonoBehaviour
 
     public bool IsUnlocked { get; private set; }
 
+    public void SetUnlockedSilent(bool unlocked)
+    {
+        IsUnlocked = unlocked;
+    }
+
     public void TryUse()
     {
         if (IsUnlocked)

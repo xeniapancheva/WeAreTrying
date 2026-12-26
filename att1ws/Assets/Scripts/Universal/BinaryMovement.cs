@@ -86,6 +86,18 @@ public class BinaryMovement : MonoBehaviour
             MoveToState(true);
     }
 
+    public void SetOpenedImmediate(bool targetOpen)
+    {
+        CaptureBaseTransform();
+        if (moveRoutine != null) { StopCoroutine(moveRoutine); moveRoutine = null; }
+        if (soundRoutine != null) { StopCoroutine(soundRoutine); soundRoutine = null; }
+        isMoving = false;
+        opened = targetOpen;
+        transform.position = targetOpen ? closedPosition + deltaPosition : closedPosition;
+        transform.rotation = targetOpen ? closedRotation * deltaRotation : closedRotation;
+        transform.localScale = targetOpen ? Vector3.Scale(closedScale, deltaScale) : closedScale;
+    }
+
     private void MoveToState(bool targetOpen)
     {
         CaptureBaseTransform();

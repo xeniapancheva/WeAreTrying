@@ -32,7 +32,7 @@ Material:
     - _DepthFalloff: 0.3
     - _RimLight: 0.9
     - _SnapStrength: 1
-    - _WaterGlowStrength: 0.6
+    - _WaterGlowStrength: 1.8761533
     - _WellDepthWS: 15
     - _WellRadiusWS: 1.1832
     m_Colors:

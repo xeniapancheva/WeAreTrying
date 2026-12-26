@@ -375,6 +375,14 @@ public class PlayerController : MonoBehaviour
 
     private void HandleInteractions()
     {
+        if (MainManager.Instance != null && MainManager.Instance.ShouldSuppressMouseInteract)
+        {
+            if (curItem != null) curItem.SetFocused(false);
+            newItem = null;
+            curItem = null;
+            return;
+        }
+
         if (CanDo.Interact &&
             MainManager.Instance.PlayerBlockLayers == 0 &&
             Physics.Raycast(playerCam.position, playerCam.forward, out RaycastHit hit, reachRange, ~ignoreLayer))
@@ -406,7 +414,12 @@ public class PlayerController : MonoBehaviour
         }
 
         if (interactInput && curItem != null)
+        {
+            bool lmbPressed = Mouse.current != null && Mouse.current.leftButton.wasPressedThisFrame;
+            if (lmbPressed && MainManager.Instance != null && MainManager.Instance.ShouldSuppressMouseInteract)
+                return;
             curItem.Interact();
+        }
     }
 
     private void MovePlayer()
@@ -455,6 +468,17 @@ public class PlayerController : MonoBehaviour
         controller.enabled = false;
         transform.position = pos;
         controller.enabled = true;
+    }
+
+    public float GetLookYaw() => camPanTilt != null ? camPanTilt.PanAxis.Value : transform.eulerAngles.y;
+
+    public void SetLookYaw(float yaw, float tilt = 0f)
+    {
+        if (camPanTilt != null)
+        {
+            camPanTilt.PanAxis.Value = yaw;
+            camPanTilt.TiltAxis.Value = tilt;
+        }
     }
 
     private Coroutine lookAtRoutine;
