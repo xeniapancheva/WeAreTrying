@@ -91,60 +91,6 @@ namespace Ashgrove.Adaptive
                 MainManager.Instance.OnTaskChanged += HandleTaskChanged;
                 MainManager.Instance.OnInventoryChanged += HandleInventoryChanged;
             }
-
-            if (VillageSaveSystem.PendingContinueLoad)
-                StartCoroutine(RestoreCheckpointNextFrame());
-        }
-
-        private IEnumerator RestoreCheckpointNextFrame()
-        {
-            yield return null;
-            VillageSaveSystem.TryRestoreSave(this);
-        }
-
-        public void RestoreStoryState(VillageSaveData data)
-        {
-            if (data == null) return;
-            ThomasSpoken = data.thomasSpoken;
-            GravePried = data.gravePried;
-            BoardsPried = data.boardsPried;
-            AbandonedOpened = data.abandonedOpened;
-            postOfficeNoteActivated = data.postOfficeNoteActivated;
-            act3Started = data.act3Started;
-
-            if (MainManager.Instance != null)
-            {
-                if (MainManager.Instance.HasItem(ItemCrowbar) && shedCrowbarInteractable != null)
-                    shedCrowbarInteractable.gameObject.SetActive(false);
-
-                if (MainManager.Instance.HasItem(ItemWellHatchKey) && wellHatchKeyInteractable != null)
-                    wellHatchKeyInteractable.gameObject.SetActive(false);
-            }
-
-            if (GravePried && unmarkedGraveInteractable != null)
-                unmarkedGraveInteractable.SetPromptText("Unmarked Grave (Empty)");
-
-            if (BoardsPried && councilHouseRoot != null)
-            {
-                Transform b1 = councilHouseRoot.Find("CouncilInterior/ExtraBarricade_1");
-                Transform b2 = councilHouseRoot.Find("CouncilInterior/ExtraBarricade_2");
-                if (b1 != null) b1.gameObject.SetActive(false);
-                if (b2 != null) b2.gameObject.SetActive(false);
-                HideShellMaterialSlot(councilHouseRoot, "M_PlanksWall");
-            }
-
-            if (AbandonedOpened)
-            {
-                OpenAbandonedDoorwaySafely(councilHouseRoot);
-                if (councilBoardedDoorInteractable != null) councilBoardedDoorInteractable.gameObject.SetActive(false);
-                if (councilLetterInteractable != null) councilLetterInteractable.gameObject.SetActive(true);
-                if (wellHatchKeyInteractable != null && MainManager.Instance != null && !MainManager.Instance.HasItem(ItemWellHatchKey))
-                    wellHatchKeyInteractable.gameObject.SetActive(true);
-            }
-            else if (BoardsPried && councilBoardedDoorInteractable != null)
-            {
-                councilBoardedDoorInteractable.SetPromptText("Locked Council Door (Need Council Key)");
-            }
         }
 
         private void OnDisable()
@@ -312,18 +258,14 @@ namespace Ashgrove.Adaptive
 
         private void HandleTaskChanged(string task, bool added)
         {
-            if (added && !string.IsNullOrEmpty(task))
-            {
-                if (task.Contains("0413") && !postOfficeNoteActivated)
-                {
-                    postOfficeNoteActivated = true;
-                    PlayerBehaviorTracker.Instance?.SetAct(2);
-                    MainManager.Instance.AddTask(TaskNorthHouse);
-                }
-            }
+            if (!added || string.IsNullOrEmpty(task)) return;
 
-            if (!DollPlacedOnWell && !endingTriggered)
-                VillageSaveSystem.SaveCheckpoint();
+            if (task.Contains("0413") && !postOfficeNoteActivated)
+            {
+                postOfficeNoteActivated = true;
+                PlayerBehaviorTracker.Instance?.SetAct(2);
+                MainManager.Instance.AddTask(TaskNorthHouse);
+            }
         }
 
         private void HandleInventoryChanged(string itemName, bool added)
@@ -333,9 +275,6 @@ namespace Ashgrove.Adaptive
                 act3Started = true;
                 PlayerBehaviorTracker.Instance?.SetAct(3);
             }
-
-            if (!DollPlacedOnWell && !endingTriggered)
-                VillageSaveSystem.SaveCheckpoint();
         }
 
         // ------------------------------------------------------------------ Story Interactions
@@ -376,7 +315,6 @@ namespace Ashgrove.Adaptive
                 QueueDialogue("You", "...Wait. My left headlight has been cracked for years. I... I don't remember hitting anything.");
                 QueueDialogue("Thomas (behind door)", "...No. That's why your car died right where it did. If you want to break the anchor and free her soul instead of running again, grab the crowbar and ledger page from the shed.");
                 QueueDialogue("Thomas (behind door)", "The Council Key is buried under a loose stone on Mira's unmarked 9th grave in the northwest graveyard—and the Well Hatch Key is locked inside the boarded Council house.");
-                VillageSaveSystem.SaveCheckpoint();
             }
             else
             {
@@ -434,7 +372,6 @@ namespace Ashgrove.Adaptive
                 unmarkedGraveInteractable.SetPromptText("Unmarked Grave (Empty)");
 
             QueueDialogue("You", "Under the slab: the iron Council Key and Mira's silver locket ('14.04'). Now I can break into the boarded Council house!");
-            VillageSaveSystem.SaveCheckpoint();
         }
 
         private IEnumerator HideGraveFigureAfterScare(float delay)
@@ -500,7 +437,6 @@ namespace Ashgrove.Adaptive
             if (wellHatchKeyInteractable != null) wellHatchKeyInteractable.gameObject.SetActive(true);
 
             QueueDialogue("You", "The Council Key turned—the doorway is open! Step inside and check the candlelit table.");
-            VillageSaveSystem.SaveCheckpoint();
         }
 
         private void OnInteractWellHatch()
@@ -874,7 +810,6 @@ namespace Ashgrove.Adaptive
             }
 
             RunMemoryState.ResetSession();
-            VillageSaveSystem.ClearSave();
 
             string description =
                 "The rusted padlock fell away and both wooden shutters swung open. In the thinning fog, Mira's silhouette grew still—and dissolved into the pale light rising from the well.\n\n" +
@@ -927,7 +862,6 @@ namespace Ashgrove.Adaptive
                 MainManager.Instance.PlayEffect(carEscapeClip);
 
             RunMemoryState.ResetSession();
-            VillageSaveSystem.ClearSave();
 
             string description =
                 "Against all reason, the dead engine roared to life on the first try—as if Ashgrove itself let you flee, just to drag you back again. You drove until the sky turned grey and never once looked in the mirror.\n\n" +

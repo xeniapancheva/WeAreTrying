@@ -137,7 +137,7 @@ public class MainManager : MonoBehaviour
 
         GetData();
 
-        language.value = Data.language;
+        if (language != null) language.value = Data.language;
         sensitivitySlider.value = Data.sensitivity;
         masterSlider.value = Data.masterVolume;
         musicSlider.value = Data.musicVolume;
@@ -158,15 +158,8 @@ public class MainManager : MonoBehaviour
 
         PlayMusic(backGroundMusic);
 
-        if (Ashgrove.Adaptive.VillageSaveSystem.PendingContinueLoad && Ashgrove.Adaptive.VillageSaveSystem.HasSave())
-        {
-            if (screen != null) screen.color = Color.clear;
-        }
-        else
-        {
-            foreach (Trigger trig in startTriggers)
-                triggers.Add(trig);
-        }
+        foreach (Trigger trig in startTriggers)
+            triggers.Add(trig);
     }
 
     private void OnEnable()
@@ -250,8 +243,6 @@ public class MainManager : MonoBehaviour
     {
         if (pauseBlockLayers > 0 || IsPaused) return;
 
-        Ashgrove.Adaptive.VillageSaveSystem.SaveCheckpoint();
-
         IsPaused = true;
         pausedScreen.SetActive(true);
 
@@ -278,7 +269,6 @@ public class MainManager : MonoBehaviour
 
     public void ReturnToMainMenu()
     {
-        Ashgrove.Adaptive.VillageSaveSystem.SaveCheckpoint();
         StartCoroutine(LoadMainMenu());
     }
 
@@ -354,7 +344,7 @@ public class MainManager : MonoBehaviour
         Data.effectsVolume = PlayerPrefs.GetFloat("EffectsVolume", 1f);
         Data.brightness = PlayerPrefs.GetFloat("Brightness", 1.22f);
         Data.savedScene = PlayerPrefs.GetString("SavedScene", "");
-        Data.language = PlayerPrefs.GetInt("Language", 0);
+        Data.language = Mathf.Clamp(PlayerPrefs.GetInt("Language", 0), 0, displayGap.Length - 1);
     }
 
     public void SaveData()

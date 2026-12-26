@@ -45,9 +45,8 @@ public class MainMenuManager : MonoBehaviour
 
         GetData();
 
-        bool canContinue = Ashgrove.Adaptive.VillageSaveSystem.HasSave();
         if (continueButton != null)
-            continueButton.SetActive(canContinue);
+            continueButton.SetActive(false);
 
         StartCoroutine(EnterMenu());
 
@@ -152,7 +151,6 @@ public class MainMenuManager : MonoBehaviour
         effectsPlayer.PlayOneShot(selectEffect);
 
         PlayerPrefs.DeleteAll();
-        Ashgrove.Adaptive.VillageSaveSystem.ClearSave();
         Ashgrove.Adaptive.RunMemoryState.ResetSession();
         GetData();
 
@@ -170,7 +168,6 @@ public class MainMenuManager : MonoBehaviour
     public void StartGame()
     {
         effectsPlayer.PlayOneShot(selectEffect);
-        Ashgrove.Adaptive.VillageSaveSystem.ClearSave();
         Ashgrove.Adaptive.RunMemoryState.ResetSession();
 
         StartCoroutine(StartGameCoroutine());
@@ -178,10 +175,7 @@ public class MainMenuManager : MonoBehaviour
 
     public void ContinueGame()
     {
-        effectsPlayer.PlayOneShot(selectEffect);
-        Ashgrove.Adaptive.VillageSaveSystem.PendingContinueLoad = true;
-
-        StartCoroutine(ContinueGameCoroutine());
+        StartGame();
     }
 
     public void QuitGame()
