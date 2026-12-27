@@ -232,7 +232,8 @@ namespace Ashgrove.Adaptive
                 MainManager.Instance.PlayEffect(tvStaticClip);
 
             yield return new WaitForSeconds(0.22f);
-            player.SetPosition(new Vector3(6.25f, 0.08f, 12.6f));
+            if (MainManager.Instance == null || MainManager.Instance.PlayerBlockLayers == 0)
+                player.SetPosition(new Vector3(6.25f, 0.08f, 12.6f));
             yield return new WaitForSeconds(0.30f);
 
             player.SetDigitalGlitch(0f);
@@ -258,8 +259,10 @@ namespace Ashgrove.Adaptive
                 if (t.Contains("post office")) return new Vector3(13f, 0f, 1f);
                 if (t.Contains("north")) return new Vector3(2f, 0f, 18f);
                 if (t.Contains("shed") || t.Contains("0413")) return new Vector3(16f, 0f, 22f);
-                if (t.Contains("grave") || t.Contains("boarded")) return new Vector3(-16f, 0f, 25f);
+                if (t.Contains("grave")) return new Vector3(-16.1f, 0f, 28.75f);
+                if (t.Contains("council") || t.Contains("boarded")) return new Vector3(-11f, 0f, 18f);
                 if (t.Contains("well") || t.Contains("doll")) return new Vector3(0f, 0f, 0f);
+                if (t.Contains("bell")) return new Vector3(-6.2f, 0f, 8.6f);
                 if (t.Contains("car") || t.Contains("run")) return new Vector3(0f, 0f, -22f);
             }
             return new Vector3(3.6f, 0f, -7.6f); // Notice board default

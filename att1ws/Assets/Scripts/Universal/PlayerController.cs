@@ -201,6 +201,11 @@ public class PlayerController : MonoBehaviour
         input.Disable();
     }
 
+    private void OnDestroy()
+    {
+        input?.Dispose();
+    }
+
     private void Update()
     {
         if (MainManager.Instance.IsPaused) return;
@@ -345,11 +350,15 @@ public class PlayerController : MonoBehaviour
 
     private void HandleCrouch()
     {
+        float checkRadius = Mathf.Max(0.05f, controller.radius * 0.85f);
+        Vector3 capsuleBottom = transform.position + Vector3.up * Mathf.Max(checkRadius, crouchHeight - checkRadius);
+        Vector3 capsuleTop = transform.position + Vector3.up * (standHeight - checkRadius);
         bool hasCeiling = Physics.CheckCapsule(
-                    transform.position + Vector3.up * controller.radius,
-                    transform.position + Vector3.up * (standHeight - controller.radius),
-                    controller.radius,
-                    physicalLayer
+                    capsuleBottom,
+                    capsuleTop,
+                    checkRadius,
+                    physicalLayer,
+                    QueryTriggerInteraction.Ignore
                 );
 
         if (hasCeiling && isCrouched && !crouchInput)
@@ -444,10 +453,9 @@ public class PlayerController : MonoBehaviour
             {
                 if (surfaceSound.SurfaceTag.ToString() == surfaceTag)
                 {
-                    if (state == PlayerState.Sprint)
-                        playerAd.PlayOneShot(surfaceSound.SprintSounds[Random.Range(0, surfaceSound.SprintSounds.Length)]);
-                    else
-                        playerAd.PlayOneShot(surfaceSound.WalkSounds[Random.Range(0, surfaceSound.WalkSounds.Length)]);
+                    AudioClip[] clips = state == PlayerState.Sprint ? surfaceSound.SprintSounds : surfaceSound.WalkSounds;
+                    if (clips != null && clips.Length > 0)
+                        playerAd.PlayOneShot(clips[Random.Range(0, clips.Length)]);
 
                     OnFootstep?.Invoke(state, surfaceSound.SurfaceTag);
                     break;
@@ -483,6 +491,7 @@ public class PlayerController : MonoBehaviour
 
     private Coroutine lookAtRoutine;
     private bool cameraLockActive;
+    private bool lockModifiedMove;
     private bool preLockCanLook = true;
     private bool preLockCanMove = true;
 
@@ -534,7 +543,8 @@ public class PlayerController : MonoBehaviour
         {
             cameraLockActive = false;
             if (restoreLook) CanDo.Look = preLockCanLook;
-            if (restoreMove) CanDo.Move = preLockCanMove;
+            if (restoreMove && lockModifiedMove) CanDo.Move = preLockCanMove;
+            lockModifiedMove = false;
         }
     }
 
@@ -591,7 +601,11 @@ public class PlayerController : MonoBehaviour
         }
 
         CanDo.Look = false;
-        if (lockMovement) CanDo.Move = false;
+        if (lockMovement)
+        {
+            CanDo.Move = false;
+            lockModifiedMove = true;
+        }
 
         float startX = camPanTilt.TiltAxis.Value;
         float startY = camPanTilt.PanAxis.Value;
@@ -626,7 +640,11 @@ public class PlayerController : MonoBehaviour
         {
             cameraLockActive = false;
             CanDo.Look = preLockCanLook;
-            if (lockMovement) CanDo.Move = preLockCanMove;
+            if (lockModifiedMove)
+            {
+                CanDo.Move = preLockCanMove;
+                lockModifiedMove = false;
+            }
         }
         lookAtRoutine = null;
     }

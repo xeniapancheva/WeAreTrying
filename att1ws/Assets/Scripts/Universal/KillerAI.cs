@@ -53,18 +53,50 @@ public class KillerAI : MonoBehaviour
         );
     }
 
+    private bool killCancelled = false;
+
+    public void CancelKillAndDisable()
+    {
+        killCancelled = true;
+        isKilling = true;
+        StopAllCoroutines();
+        if (effectsPlayer != null) effectsPlayer.Stop();
+        if (agent != null && agent.enabled && agent.isOnNavMesh)
+        {
+            agent.isStopped = true;
+            agent.ResetPath();
+        }
+        enabled = false;
+    }
+
     private void Update()
     {
-        if (MainManager.Instance.IsPaused || isKilling) return;
-        if (agent == null || !agent.enabled || !agent.isOnNavMesh) return;
+        if (MainManager.Instance == null || MainManager.Instance.IsPaused || isKilling || killCancelled) return;
+        if (MainManager.Instance.PlayerBlockLayers > 0) return;
+        if (agent == null || !agent.enabled || !agent.isOnNavMesh || agent.isStopped) return;
 
         if (!ExternalControl)
             agent.SetDestination(player.position);
 
-        if (agent.remainingDistance < reachRange &&
-            agent.pathStatus == NavMeshPathStatus.PathComplete &&
-            Vector3.Distance(transform.position, player.position) < reachRange &&
-            !agent.pathPending)
+        float dist = Vector3.Distance(transform.position, player.position);
+        if (dist >= reachRange) return;
+
+        bool canCatch = !agent.pathPending &&
+                        agent.remainingDistance < reachRange &&
+                        agent.pathStatus == NavMeshPathStatus.PathComplete;
+
+        if (!canCatch && ExternalControl)
+        {
+            // During CutOff/Stalk, destination may not be player.position — allow catching if unobstructed in close reach
+            Vector3 from = transform.position + Vector3.up * 1.2f;
+            Vector3 to = player.position + Vector3.up * 1.2f;
+            LayerMask mask = MainManager.Instance.Player != null
+                ? MainManager.Instance.Player.PhysicalLayer
+                : Physics.DefaultRaycastLayers;
+            canCatch = !Physics.Linecast(from, to, mask, QueryTriggerInteraction.Ignore);
+        }
+
+        if (canCatch)
             StartCoroutine(Kill());
     }
 
@@ -72,11 +104,31 @@ public class KillerAI : MonoBehaviour
     {
         isKilling = true;
 
-        yield return new WaitUntil(() =>
-            !MainManager.Instance.IsExecutingTriggers &&
-            !MainManager.Instance.IsPaused);
+        if (agent != null && agent.enabled && agent.isOnNavMesh)
+            agent.isStopped = true;
 
-        effectsPlayer.PlayOneShot(jumpScareEffect);
+        // If a non-blocking subtitle/dialogue is running, cancel it so the kill triggers immediately instead of stalling
+        if (MainManager.Instance != null && MainManager.Instance.IsExecutingTriggers && MainManager.Instance.PlayerBlockLayers == 0)
+            MainManager.Instance.CancelActiveDialogue();
+
+        yield return new WaitUntil(() =>
+            killCancelled ||
+            MainManager.Instance == null ||
+            (!MainManager.Instance.IsExecutingTriggers && !MainManager.Instance.IsPaused));
+
+        // Abort if disabled/cancelled, player entered a protected state/ending, or player escaped far away while waiting
+        if (killCancelled || !enabled || !gameObject.activeInHierarchy || MainManager.Instance == null ||
+            MainManager.Instance.PlayerBlockLayers > 0 ||
+            (player != null && Vector3.Distance(transform.position, player.position) > reachRange + 0.85f))
+        {
+            isKilling = false;
+            if (!killCancelled && enabled && agent != null && agent.enabled && agent.isOnNavMesh)
+                agent.isStopped = false;
+            yield break;
+        }
+
+        if (effectsPlayer != null && jumpScareEffect != null)
+            effectsPlayer.PlayOneShot(jumpScareEffect);
 
         if (agent != null && agent.enabled && agent.isOnNavMesh)
             agent.isStopped = true;

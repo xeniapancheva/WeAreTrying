@@ -34,6 +34,7 @@ public class MainMenuManager : MonoBehaviour
     [SerializeField] private GameObject continueButton;
 
     private GameData data = new GameData();
+    private bool isTransitioning = false;
 
     private void Awake()
     {
@@ -48,16 +49,14 @@ public class MainMenuManager : MonoBehaviour
         if (continueButton != null)
             continueButton.SetActive(false);
 
-        StartCoroutine(EnterMenu());
-
-        LocalizationSettings.SelectedLocale = LocalizationSettings.AvailableLocales.Locales[data.language];
-
         audioMixer.SetFloat("MasterVolume", ToDb(data.masterVolume));
         audioMixer.SetFloat("MusicVolume", ToDb(data.musicVolume));
         audioMixer.SetFloat("EffectsVolume", ToDb(data.effectsVolume));
 
         musicPlayer.clip = menuMusic;
         musicPlayer.Play();
+
+        StartCoroutine(EnterMenu());
     }
 
     public void GetData()
@@ -66,9 +65,18 @@ public class MainMenuManager : MonoBehaviour
         data.masterVolume = PlayerPrefs.GetFloat("MasterVolume", 1f);
         data.musicVolume = PlayerPrefs.GetFloat("MusicVolume", 1f);
         data.effectsVolume = PlayerPrefs.GetFloat("EffectsVolume", 1f);
+        data.brightness = PlayerPrefs.GetFloat("Brightness", 1.22f);
         data.savedScene = PlayerPrefs.GetString("SavedScene", "");
-        // Only one locale ships (the language option was removed): clamp stale saved values.
-        data.language = Mathf.Clamp(PlayerPrefs.GetInt("Language", 0), 0, Mathf.Max(0, LocalizationSettings.AvailableLocales.Locales.Count - 1));
+        data.language = Mathf.Max(0, PlayerPrefs.GetInt("Language", 0));
+        ClampAndApplyLocaleIfReady();
+    }
+
+    private void ClampAndApplyLocaleIfReady()
+    {
+        var locales = LocalizationSettings.AvailableLocales?.Locales;
+        if (locales == null || locales.Count == 0) return;
+        data.language = Mathf.Clamp(data.language, 0, locales.Count - 1);
+        LocalizationSettings.SelectedLocale = locales[data.language];
     }
 
     public void SaveData()
@@ -160,13 +168,17 @@ public class MainMenuManager : MonoBehaviour
 
         UpdateOptions();
 
-        continueButton.SetActive(false);
+        if (continueButton != null)
+            continueButton.SetActive(false);
 
-        LocalizationSettings.SelectedLocale = LocalizationSettings.AvailableLocales.Locales[data.language];
+        ClampAndApplyLocaleIfReady();
     }
 
     public void StartGame()
     {
+        if (isTransitioning) return;
+        isTransitioning = true;
+
         effectsPlayer.PlayOneShot(selectEffect);
         Ashgrove.Adaptive.RunMemoryState.ResetSession();
 
@@ -180,6 +192,9 @@ public class MainMenuManager : MonoBehaviour
 
     public void QuitGame()
     {
+        if (isTransitioning) return;
+        isTransitioning = true;
+
         effectsPlayer.PlayOneShot(selectEffect);
 
         StartCoroutine(QuitGameCoroutine());
@@ -211,6 +226,7 @@ public class MainMenuManager : MonoBehaviour
         screen.color = Color.black;
 
         yield return LocalizationSettings.InitializationOperation;
+        ClampAndApplyLocaleIfReady();
 
         float t = 0;
         while (t < 2f)

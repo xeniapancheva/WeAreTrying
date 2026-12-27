@@ -33,6 +33,7 @@ namespace Ashgrove.Adaptive
         private bool ritualCompleted;
         private bool deathMemoryWhisperPlayed;
         private float lingerAtGateTimer;
+        private Coroutine interceptRoutine;
 
         private void Start()
         {
@@ -79,6 +80,14 @@ namespace Ashgrove.Adaptive
         public void MarkRitualCompleted()
         {
             ritualCompleted = true;
+
+            if (interceptRoutine != null)
+            {
+                StopCoroutine(interceptRoutine);
+                interceptRoutine = null;
+                var pl = PlayerBehaviorTracker.Instance != null ? PlayerBehaviorTracker.Instance.Player : null;
+                if (pl != null) pl.SetHorizontalShake(0f);
+            }
 
             // Keep gate beacon lamp lit if DDA is active
             if (GateBeaconProtected && gateLamp != null)
@@ -150,14 +159,29 @@ namespace Ashgrove.Adaptive
                 if (!FleeInterceptionTriggered)
                 {
                     FleeInterceptionTriggered = true;
-                    StartCoroutine(InterceptDollEscapeRoutine(tracker.Player));
+                    if (interceptRoutine != null) StopCoroutine(interceptRoutine);
+                    interceptRoutine = StartCoroutine(InterceptDollEscapeRoutine(tracker.Player));
+                }
+                else if (gateLeaf != null && !gateLeaf.IsLocked)
+                {
+                    // Keep the gate locked as long as the player tries to flee with the doll
+                    if (gateLeaf.IsOpened) gateLeaf.ForceClose();
+                    gateLeaf.IsLocked = true;
                 }
 
                 lingerAtGateTimer += Time.deltaTime;
                 if (lingerAtGateTimer > 5f && adaptiveKiller != null && killerAI != null)
                 {
                     if (!killerAI.gameObject.activeSelf)
+                    {
                         killerAI.gameObject.SetActive(true);
+                        var kAgent = killerAI.GetComponent<UnityEngine.AI.NavMeshAgent>();
+                        if (kAgent != null && kAgent.enabled && !kAgent.isOnNavMesh)
+                        {
+                            if (UnityEngine.AI.NavMesh.SamplePosition(killerAI.transform.position, out UnityEngine.AI.NavMeshHit hit, 5f, UnityEngine.AI.NavMesh.AllAreas))
+                                kAgent.Warp(hit.position);
+                        }
+                    }
                     adaptiveKiller.ForceState(KillerFsmState.Chase);
                 }
             }
@@ -186,11 +210,16 @@ namespace Ashgrove.Adaptive
             QueueLine("You", "The gate slammed shut... She won't let me leave with the doll.", true, true, 2.5f);
 
             yield return new WaitForSeconds(0.6f);
-            player.SetHorizontalShake(0f);
+            if (player != null)
+                player.SetHorizontalShake(0f);
 
             yield return new WaitForSeconds(gateLockDuration);
-            if (gateLeaf != null)
+            // Never unlock the gate if the Act IV ritual has started (VillageStoryController owns the gate lock)
+            // or if the player is still carrying the doll.
+            if (!ritualCompleted && gateLeaf != null && (MainManager.Instance == null || !MainManager.Instance.HasItem("Doll")))
                 gateLeaf.IsLocked = false;
+
+            interceptRoutine = null;
         }
 
         private IEnumerator KeepGateBeaconLitRoutine()

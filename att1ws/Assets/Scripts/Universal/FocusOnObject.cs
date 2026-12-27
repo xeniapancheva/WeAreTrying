@@ -61,6 +61,11 @@ public class FocusOnObject : MonoBehaviour
         input.Disable();
     }
 
+    private void OnDestroy()
+    {
+        input?.Dispose();
+    }
+
     private void Update()
     {
         if (transitioning || !focused || !focusCamera.activeSelf) return;
@@ -85,6 +90,7 @@ public class FocusOnObject : MonoBehaviour
             if (escPressed && Time.time - focusReadyTime > 0.25f)
             {
                 MainManager.Instance?.CancelActiveDialogue();
+                MainManager.Instance?.SetPrompt("", Color.white, true, false);
                 sawDialogueWhileFocused = false;
                 FocusOff();
             }

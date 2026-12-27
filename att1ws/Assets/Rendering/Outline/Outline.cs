@@ -88,8 +88,16 @@ public class Outline : MonoBehaviour
         renderers = GetComponentsInChildren<Renderer>();
 
         // Instantiate outline materials
-        outlineMaskMaterial = Instantiate(Resources.Load<Material>(@"Materials/OutlineMask"));
-        outlineFillMaterial = Instantiate(Resources.Load<Material>(@"Materials/OutlineFill"));
+        var maskAsset = Resources.Load<Material>(@"Materials/OutlineMask");
+        var fillAsset = Resources.Load<Material>(@"Materials/OutlineFill");
+        if (maskAsset == null || fillAsset == null)
+        {
+            Debug.LogWarning("Outline materials not found in Resources/Materials.", this);
+            enabled = false;
+            return;
+        }
+        outlineMaskMaterial = Instantiate(maskAsset);
+        outlineFillMaterial = Instantiate(fillAsset);
 
         outlineMaskMaterial.name = "OutlineMask (Instance)";
         outlineFillMaterial.name = "OutlineFill (Instance)";
@@ -103,16 +111,18 @@ public class Outline : MonoBehaviour
 
     void OnEnable()
     {
+        if (renderers == null || outlineMaskMaterial == null || outlineFillMaterial == null) return;
         foreach (var renderer in renderers)
         {
+            if (renderer == null) continue;
 
             // Append outline shaders
             var materials = renderer.sharedMaterials.ToList();
 
-            materials.Add(outlineMaskMaterial);
-            materials.Add(outlineFillMaterial);
+            if (!materials.Contains(outlineMaskMaterial)) materials.Add(outlineMaskMaterial);
+            if (!materials.Contains(outlineFillMaterial)) materials.Add(outlineFillMaterial);
 
-            renderer.materials = materials.ToArray();
+            renderer.sharedMaterials = materials.ToArray();
         }
     }
 
@@ -148,8 +158,10 @@ public class Outline : MonoBehaviour
 
     void OnDisable()
     {
+        if (renderers == null) return;
         foreach (var renderer in renderers)
         {
+            if (renderer == null) continue;
 
             // Remove outline shaders
             var materials = renderer.sharedMaterials.ToList();
@@ -157,7 +169,7 @@ public class Outline : MonoBehaviour
             materials.Remove(outlineMaskMaterial);
             materials.Remove(outlineFillMaterial);
 
-            renderer.materials = materials.ToArray();
+            renderer.sharedMaterials = materials.ToArray();
         }
     }
 
@@ -165,8 +177,8 @@ public class Outline : MonoBehaviour
     {
 
         // Destroy material instances
-        Destroy(outlineMaskMaterial);
-        Destroy(outlineFillMaterial);
+        if (outlineMaskMaterial != null) Destroy(outlineMaskMaterial);
+        if (outlineFillMaterial != null) Destroy(outlineFillMaterial);
     }
 
     void Bake()
@@ -303,6 +315,7 @@ public class Outline : MonoBehaviour
 
     void UpdateMaterialProperties()
     {
+        if (outlineMaskMaterial == null || outlineFillMaterial == null) return;
 
         // Apply properties according to mode
         outlineFillMaterial.SetColor("_OutlineColor", outlineColor);

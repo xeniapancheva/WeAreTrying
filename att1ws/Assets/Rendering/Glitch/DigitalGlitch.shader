@@ -43,7 +43,7 @@ float4 Frag(Varyings input) : SV_Target
     half4 src_prev = SAMPLE_TEXTURE2D_X(_HistoryTex, sampler_LinearClamp, uv);
 
     // Sample selection
-    half3 color = _Threshold < glitch2.w ? src_prev : src_cur;
+    half3 color = _Threshold < glitch2.w ? src_prev.rgb : src_cur.rgb;
 
     // Damaged blocks
     if (_Threshold * 0.2 + 0.8 < glitch_ex) color = DamageColor(color);

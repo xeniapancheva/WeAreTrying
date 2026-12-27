@@ -42,9 +42,17 @@ public class LightFlicker : MonoBehaviour
         targetLight.intensity = baseIntensity * (1f - flickerAmount + flickerAmount * 2f * n);
     }
 
-    public void TurnOn() => SetOn(true);
+    public void TurnOn()
+    {
+        if (routine != null) { StopCoroutine(routine); routine = null; }
+        SetOn(true);
+    }
 
-    public void TurnOff() => SetOn(false);
+    public void TurnOff()
+    {
+        if (routine != null) { StopCoroutine(routine); routine = null; }
+        SetOn(false);
+    }
 
     /// <summary>Stutters for a moment, then goes dark.</summary>
     public void FlickerOut(float duration)

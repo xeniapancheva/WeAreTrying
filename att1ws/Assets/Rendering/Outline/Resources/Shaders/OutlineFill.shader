@@ -12,6 +12,7 @@
     {
         Tags
         {
+            "RenderPipeline" = "UniversalPipeline"
             "Queue" = "Transparent+110"
             "RenderType" = "Transparent"
             "DisableBatching" = "True"
@@ -20,6 +21,7 @@
         Pass
         {
             Name "Fill"
+            Tags { "LightMode" = "UniversalForward" }
             Cull Off
             ZTest [_ZTest]
             ZWrite Off
@@ -32,52 +34,56 @@
                 Comp NotEqual
             }
 
-            CGPROGRAM
-            #include "UnityCG.cginc"
-
+            HLSLPROGRAM
             #pragma vertex vert
             #pragma fragment frag
+            #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
 
-            struct appdata
+            CBUFFER_START(UnityPerMaterial)
+                half4 _OutlineColor;
+                float _OutlineWidth;
+            CBUFFER_END
+
+            struct Attributes
             {
-                float4 vertex : POSITION;
-                float3 normal : NORMAL;
+                float4 positionOS : POSITION;
+                float3 normalOS : NORMAL;
                 float3 smoothNormal : TEXCOORD3;
                 UNITY_VERTEX_INPUT_INSTANCE_ID
             };
 
-            struct v2f
+            struct Varyings
             {
-                float4 position : SV_POSITION;
-                fixed4 color : COLOR;
+                float4 positionCS : SV_POSITION;
+                half4 color : COLOR;
                 UNITY_VERTEX_OUTPUT_STEREO
             };
 
-            uniform fixed4 _OutlineColor;
-            uniform float _OutlineWidth;
-
-            v2f vert(appdata input)
+            Varyings vert(Attributes input)
             {
-                v2f output;
+                Varyings output;
 
                 UNITY_SETUP_INSTANCE_ID(input);
                 UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(output);
 
-                float3 normal = any(input.smoothNormal) ? input.smoothNormal : input.normal;
-                float3 viewPosition = UnityObjectToViewPos(input.vertex);
-                float3 viewNormal = normalize(mul((float3x3)UNITY_MATRIX_IT_MV, normal));
+                float3 normalOS = any(input.smoothNormal) ? input.smoothNormal : input.normalOS;
+                float3 posWS = TransformObjectToWorld(input.positionOS.xyz);
+                float3 posVS = TransformWorldToView(posWS);
+                float3 normalWS = TransformObjectToWorldNormal(normalOS);
+                float3 normalVS = SafeNormalize(mul((float3x3)UNITY_MATRIX_V, normalWS));
 
-                output.position = UnityViewToClipPos(viewPosition + viewNormal * -viewPosition.z * _OutlineWidth / 1000.0);
+                posVS += normalVS * (-posVS.z * _OutlineWidth / 1000.0);
+                output.positionCS = mul(UNITY_MATRIX_P, float4(posVS, 1.0));
                 output.color = _OutlineColor;
 
                 return output;
             }
 
-            fixed4 frag(v2f input) : SV_Target
+            half4 frag(Varyings input) : SV_Target
             {
                 return input.color;
             }
-            ENDCG
+            ENDHLSL
         }
     }
 }

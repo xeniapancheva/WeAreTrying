@@ -74,6 +74,7 @@ namespace Ashgrove.Adaptive
         private float lastPlayerZ;
         private int patrolIndex;
         private bool ownsShake;
+        private bool ownsDigitalGlitch;
 
         private static readonly Vector3[] PatrolPoints =
         {
@@ -154,6 +155,7 @@ namespace Ashgrove.Adaptive
         private void OnDisable()
         {
             ClearHorizontalShake();
+            ClearDigitalGlitch();
         }
 
         private void Update()
@@ -318,8 +320,7 @@ namespace Ashgrove.Adaptive
                     {
                         CurrentState = KillerFsmState.Chase;
                         stareAtKillerTimer = 0f;
-                        if (playerController != null && !MainManager.Instance.IsExecutingTriggers)
-                            playerController.SetDigitalGlitch(0f);
+                        ClearDigitalGlitch();
                     }
                     break;
             }
@@ -386,9 +387,21 @@ namespace Ashgrove.Adaptive
         private void TriggerLungeGlitch()
         {
             if (playerController != null && !MainManager.Instance.IsExecutingTriggers)
+            {
                 playerController.SetDigitalGlitch(0.45f);
+                ownsDigitalGlitch = true;
+            }
             if (staticBurstClip != null && MainManager.Instance != null)
                 MainManager.Instance.PlayEffect(staticBurstClip);
+        }
+
+        private void ClearDigitalGlitch()
+        {
+            if (ownsDigitalGlitch && playerController != null)
+            {
+                playerController.SetDigitalGlitch(0f);
+                ownsDigitalGlitch = false;
+            }
         }
 
         private void UpdateAtmosphereFeedback()

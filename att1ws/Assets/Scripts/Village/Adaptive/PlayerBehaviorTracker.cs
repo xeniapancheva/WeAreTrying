@@ -163,6 +163,11 @@ namespace Ashgrove.Adaptive
         {
             if (item == null) return;
             string n = item.gameObject.name;
+            string parentName = item.transform.parent != null ? item.transform.parent.name : "";
+
+            // Story-managed locations register their own canonical IDs in VillageStoryController (avoid double-counting)
+            if (n == "UnmarkedGraveSpot" || n == "BoardedDoor" || (n == "Door" && parentName == "House_North"))
+                return;
 
             if (n.Contains("Notice") || n.Contains("Diary") || n.Contains("Note") || n.Contains("Letter"))
             {
@@ -171,7 +176,7 @@ namespace Ashgrove.Adaptive
             }
             else if (n.Contains("Car") || n.Contains("Boarded") || n.Contains("Grave") || n.Contains("Door"))
             {
-                if (countedExploration.Add(item.transform.parent != null ? item.transform.parent.name + "/" + n : n))
+                if (countedExploration.Add(!string.IsNullOrEmpty(parentName) ? parentName + "/" + n : n))
                     ExplorationCount++;
             }
         }

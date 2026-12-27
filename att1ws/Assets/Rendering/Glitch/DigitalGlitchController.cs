@@ -21,6 +21,7 @@ namespace Glitch
         Material _material;
         DigitalGlitchNoiseTexture _noise;
         (RTHandle frame1, RTHandle frame2) _history;
+        bool _historyInitialized;
 
         void OnEnable() => Instance = this;
 
@@ -39,25 +40,32 @@ namespace Glitch
             _material = null;
             _noise = null;
             _history = (null, null);
+            _historyInitialized = false;
         }
 
         public bool IsActive => Intensity > 0;
+        public bool NeedsInitialHistory => !_historyInitialized;
+        public (RTHandle frame1, RTHandle frame2) HistoryHandles => _history;
+
+        public void MarkHistoryInitialized() => _historyInitialized = true;
 
         public void PrepareBuffers(GraphicsFormat format)
         {
             if (_history.frame1 != null) return;
-            _history.frame1 = RTHandles.Alloc(Vector3.one, format, name: "_Glitch_History1");
-            _history.frame2 = RTHandles.Alloc(Vector3.one, format, name: "_Glitch_History2");
+            _history.frame1 = RTHandles.Alloc(Vector2.one, format, name: "_Glitch_History1");
+            _history.frame2 = RTHandles.Alloc(Vector2.one, format, name: "_Glitch_History2");
+            _historyInitialized = false;
         }
 
-        public RTHandle ConsumeHistoryFrame()
+        public RTHandle ConsumeHistoryFrame(out int writtenIndex)
         {
-            if (Time.frameCount % 13 == 0) return _history.frame1;
-            if (Time.frameCount % 73 == 0) return _history.frame2;
+            if (Time.frameCount % 13 == 0) { writtenIndex = 1; return _history.frame1; }
+            if (Time.frameCount % 73 == 0) { writtenIndex = 2; return _history.frame2; }
+            writtenIndex = 0;
             return null;
         }
 
-        public Material UpdateMaterial(int width, int height)
+        public Material UpdateMaterial(int width, int height, int writtenIndex = 0)
         {
             if (_material == null) _material = CoreUtils.CreateEngineMaterial(_shader);
             _noise ??= new DigitalGlitchNoiseTexture();
@@ -67,8 +75,12 @@ namespace Glitch
             var rows = Mathf.RoundToInt(Mathf.Sqrt(blocks / aspect));
             var cols = Mathf.RoundToInt(rows * aspect);
 
-            var flag = (math.hash(math.int2(Time.frameCount, 1)) & 1) != 0;
-            var history = flag ? _history.frame1.rt : _history.frame2.rt;
+            bool useFrame1;
+            if (writtenIndex == 1) useFrame1 = false;
+            else if (writtenIndex == 2) useFrame1 = true;
+            else useFrame1 = (math.hash(math.int2(Time.frameCount, 1)) & 1) != 0;
+
+            var history = useFrame1 ? _history.frame1.rt : _history.frame2.rt;
 
             _material.SetInt(ShaderIDs.BlockCols, cols);
             _material.SetInt(ShaderIDs.BlockRows, rows);

@@ -87,6 +87,8 @@ public class MainManager : MonoBehaviour
     public static MainManager Instance { get; private set; }
 
     public PlayerController Player => player;
+    public AudioMixerGroup EffectsMixerGroup => effectsPlayer != null ? effectsPlayer.outputAudioMixerGroup : null;
+    public string CurrentSubprompt => subprompt != null ? subprompt.text : "";
     public IReadOnlyList<string> CurrentTasks => tasks;
     public event System.Action<string, bool> OnTaskChanged;
     public event System.Action<string, bool> OnInventoryChanged;
@@ -116,6 +118,7 @@ public class MainManager : MonoBehaviour
     private bool skipInput;
     private bool cancelCurrentDialogue;
     private bool isShowingNoteCanvas;
+    private bool isReturningToMenu;
 
     private List<Trigger> triggers = new List<Trigger>();
     private List<string> inventory = new List<string>();
@@ -170,6 +173,16 @@ public class MainManager : MonoBehaviour
     private void OnDisable()
     {
         input.Disable();
+    }
+
+    private void OnDestroy()
+    {
+        input?.Dispose();
+        if (runtimeGameViewMat != null)
+        {
+            Destroy(runtimeGameViewMat);
+            runtimeGameViewMat = null;
+        }
     }
 
     private void Update()
@@ -269,6 +282,8 @@ public class MainManager : MonoBehaviour
 
     public void ReturnToMainMenu()
     {
+        if (isReturningToMenu) return;
+        isReturningToMenu = true;
         StartCoroutine(LoadMainMenu());
     }
 
@@ -313,25 +328,28 @@ public class MainManager : MonoBehaviour
         SaveData();
     }
 
-    private Material cachedGameViewMat;
+    private Material runtimeGameViewMat;
 
     public void ApplyBrightness(float brightness)
     {
         float clamped = Mathf.Clamp(brightness, 0.7f, 1.9f);
-        if (cachedGameViewMat == null)
+        if (runtimeGameViewMat == null)
         {
-            var mats = Resources.FindObjectsOfTypeAll<Material>();
-            for (int i = 0; i < mats.Length; i++)
+            var graphics = FindObjectsByType<Graphic>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+            for (int i = 0; i < graphics.Length; i++)
             {
-                if (mats[i] != null && mats[i].shader != null && mats[i].shader.name == "PS1/GameView")
+                var g = graphics[i];
+                if (g != null && g.material != null && g.material.shader != null && g.material.shader.name == "PS1/GameView")
                 {
-                    cachedGameViewMat = mats[i];
+                    runtimeGameViewMat = new Material(g.material);
+                    runtimeGameViewMat.name = g.material.name + " (Runtime Instance)";
+                    g.material = runtimeGameViewMat;
                     break;
                 }
             }
         }
-        if (cachedGameViewMat != null)
-            cachedGameViewMat.SetFloat("_Brightness", clamped);
+        if (runtimeGameViewMat != null)
+            runtimeGameViewMat.SetFloat("_Brightness", clamped);
     }
 
     private float ToDb(float volume) => volume <= 0.0001f ? -80f : 20f * Mathf.Log10(volume);

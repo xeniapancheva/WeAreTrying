@@ -1,4 +1,5 @@
 using UnityEngine;
+using UnityEngine.AI;
 using UnityEngine.InputSystem;
 
 namespace Ashgrove.Adaptive
@@ -103,9 +104,16 @@ namespace Ashgrove.Adaptive
             if (kb.f7Key.wasPressedThisFrame && killerFsm != null)
             {
                 player.SetPosition(new Vector3(-4f, 0.1f, -6f));
-                killerFsm.transform.position = new Vector3(4f, 0.05f, 10f);
+                Vector3 spawnPos = new Vector3(4f, 0.05f, 10f);
+                if (NavMesh.SamplePosition(spawnPos, out NavMeshHit hit, 4f, NavMesh.AllAreas))
+                    spawnPos = hit.position;
                 killerFsm.IsAct3StalkMode = true;
                 killerFsm.gameObject.SetActive(true);
+                var kAgent = killerFsm.GetComponent<NavMeshAgent>();
+                if (kAgent != null && kAgent.enabled)
+                    kAgent.Warp(spawnPos);
+                else
+                    killerFsm.transform.position = spawnPos;
                 killerFsm.ForceState(KillerFsmState.Stalk);
             }
 

@@ -41,12 +41,49 @@ namespace Ashgrove.Adaptive
 
         private Coroutine swingRoutine;
         private Coroutine soulRoutine;
+        private Material runtimeDepthMaterial;
 
         private void Awake()
         {
             IsLocked = true;
             IsOpen = false;
+            EnsureRuntimeDepthMaterial();
             ApplyInstantState();
+        }
+
+        private void OnDestroy()
+        {
+            if (runtimeDepthMaterial != null)
+            {
+                Destroy(runtimeDepthMaterial);
+                runtimeDepthMaterial = null;
+            }
+        }
+
+        private void EnsureRuntimeDepthMaterial()
+        {
+            if (runtimeDepthMaterial != null || depthMaterial == null) return;
+            var rends = GetComponentsInChildren<Renderer>(true);
+            for (int i = 0; i < rends.Length; i++)
+            {
+                var mats = rends[i].sharedMaterials;
+                bool matched = false;
+                for (int m = 0; m < mats.Length; m++)
+                {
+                    if (mats[m] == depthMaterial)
+                    {
+                        if (runtimeDepthMaterial == null)
+                        {
+                            runtimeDepthMaterial = new Material(depthMaterial);
+                            runtimeDepthMaterial.name = depthMaterial.name + " (Runtime Instance)";
+                        }
+                        mats[m] = runtimeDepthMaterial;
+                        matched = true;
+                    }
+                }
+                if (matched)
+                    rends[i].sharedMaterials = mats;
+            }
         }
 
         public void Initialize(
@@ -170,8 +207,9 @@ namespace Ashgrove.Adaptive
 
         private GameObject SpawnSoulWispObject(out Material wispMat, out Light wispLight)
         {
-            if (depthMaterial != null)
-                depthMaterial.SetFloat("_WaterGlowStrength", 2.15f);
+            EnsureRuntimeDepthMaterial();
+            if (runtimeDepthMaterial != null)
+                runtimeDepthMaterial.SetFloat("_WaterGlowStrength", 2.15f);
 
             GameObject wisp = GameObject.CreatePrimitive(PrimitiveType.Sphere);
             wisp.name = "MiraSoulWisp";
@@ -220,8 +258,8 @@ namespace Ashgrove.Adaptive
                     StartCoroutine(SpawnTrailSpark(wisp.transform.position, wispMat));
                 }
 
-                if (depthMaterial != null)
-                    depthMaterial.SetFloat("_WaterGlowStrength", Mathf.Lerp(2.15f, 0.32f, t));
+                if (runtimeDepthMaterial != null)
+                    runtimeDepthMaterial.SetFloat("_WaterGlowStrength", Mathf.Lerp(2.15f, 0.32f, t));
                 yield return null;
             }
 

@@ -53,6 +53,8 @@ namespace Ashgrove.Adaptive
                 whisperSource.playOnAwake = false;
                 whisperSource.volume = 0f;
             }
+            if (MainManager.Instance != null && MainManager.Instance.EffectsMixerGroup != null)
+                whisperSource.outputAudioMixerGroup = MainManager.Instance.EffectsMixerGroup;
             whisperSource.clip = whisperClip;
         }
 
@@ -72,6 +74,31 @@ namespace Ashgrove.Adaptive
                 targets.Add(target);
         }
 
+        private void OnDisable()
+        {
+            ClearGazeEffects(PlayerBehaviorTracker.Instance != null ? PlayerBehaviorTracker.Instance.Player : null);
+        }
+
+        private void ClearGazeEffects(PlayerController player)
+        {
+            if (ownsGlitchOverride)
+            {
+                ownsGlitchOverride = false;
+                if (player != null)
+                {
+                    player.SetScanLineJitter(0f);
+                    player.SetColorDrift(0f);
+                    player.SetDigitalGlitch(0f);
+                }
+            }
+            CurrentGazeTime = 0f;
+            AppliedGlitchNormalized = 0f;
+            IsStaringAtTarget = false;
+            ActiveTarget = null;
+            if (whisperSource != null && whisperSource.isPlaying)
+                whisperSource.Stop();
+        }
+
         private void Update()
         {
             var tracker = PlayerBehaviorTracker.Instance;
@@ -82,10 +109,13 @@ namespace Ashgrove.Adaptive
             Transform cam = player.PlayerCamera;
             if (cam == null) return;
 
-            if (MainManager.Instance.IsExecutingTriggers || isBurstRunning)
+            if (isBurstRunning)
+                return;
+
+            if (MainManager.Instance.IsExecutingTriggers)
             {
-                if (whisperSource != null && whisperSource.isPlaying)
-                    whisperSource.volume = 0f;
+                if (ownsGlitchOverride || (whisperSource != null && whisperSource.isPlaying))
+                    ClearGazeEffects(player);
                 return;
             }
 

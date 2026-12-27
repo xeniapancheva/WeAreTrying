@@ -28,6 +28,7 @@ namespace Ashgrove.Adaptive
         private AudioSource scareAudio;
         private CinemachineCamera playerVcam;
         private float defaultFov = 60f;
+        private bool fovModified;
         private bool phoneFigureWasActive;
         private Coroutine activeScareRoutine;
 
@@ -56,6 +57,8 @@ namespace Ashgrove.Adaptive
                 scareAudio.playOnAwake = false;
                 scareAudio.volume = 1f;
             }
+            if (MainManager.Instance != null && MainManager.Instance.EffectsMixerGroup != null)
+                scareAudio.outputAudioMixerGroup = MainManager.Instance.EffectsMixerGroup;
 
             if (flashOverlay == null)
                 CreateFlashOverlay();
@@ -95,6 +98,19 @@ namespace Ashgrove.Adaptive
         {
             if (killerAI != null)
                 killerAI.OnPlayerCaught -= HandleKillerCaught;
+            RestoreFovIfModified();
+            SetFlashColor(Color.clear);
+        }
+
+        private void RestoreFovIfModified()
+        {
+            if (fovModified && playerVcam != null)
+            {
+                var lens = playerVcam.Lens;
+                lens.FieldOfView = defaultFov;
+                playerVcam.Lens = lens;
+            }
+            fovModified = false;
         }
 
         private void Update()
@@ -122,7 +138,12 @@ namespace Ashgrove.Adaptive
         public void TriggerSharpScare(float intensity = 0.9f, float duration = 0.65f, bool playHitAudio = true, bool skipFovPunch = false)
         {
             if (activeScareRoutine != null)
+            {
                 StopCoroutine(activeScareRoutine);
+                activeScareRoutine = null;
+                RestoreFovIfModified();
+                SetFlashColor(Color.clear);
+            }
             activeScareRoutine = StartCoroutine(SharpScareRoutine(intensity, duration, playHitAudio, skipFovPunch));
         }
 
@@ -155,6 +176,7 @@ namespace Ashgrove.Adaptive
             // Instant sharp FOV punch
             if (!skipFovPunch && playerVcam != null)
             {
+                fovModified = true;
                 var lens = playerVcam.Lens;
                 lens.FieldOfView = Mathf.Max(36f, defaultFov - 13f * intensity);
                 playerVcam.Lens = lens;
@@ -207,12 +229,7 @@ namespace Ashgrove.Adaptive
             }
 
             SetFlashColor(Color.clear);
-            if (!skipFovPunch && playerVcam != null)
-            {
-                var lens = playerVcam.Lens;
-                lens.FieldOfView = defaultFov;
-                playerVcam.Lens = lens;
-            }
+            RestoreFovIfModified();
             if (player != null)
             {
                 player.SetDigitalGlitch(0f);

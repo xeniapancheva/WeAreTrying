@@ -12,6 +12,8 @@ Shader "PS1/GhostDissolve"
         _BaseY ("World Foot Y", Float) = 0
         _Height ("Character Height", Float) = 1.9
         _SnapStrength ("Vertex Snapping", Range(0, 1)) = 1
+        [Toggle(_ALPHATEST_ON)] _AlphaClip ("Alpha Clip", Float) = 0
+        _Cutoff ("Alpha Cutoff", Range(0, 1)) = 0.5
     }
 
     SubShader
@@ -29,6 +31,7 @@ Shader "PS1/GhostDissolve"
             #pragma target 3.5
             #pragma vertex vert
             #pragma fragment frag
+            #pragma shader_feature_local _ALPHATEST_ON
             #pragma multi_compile_fog
 
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
@@ -41,6 +44,7 @@ Shader "PS1/GhostDissolve"
                 float _BaseY;
                 float _Height;
                 half _SnapStrength;
+                half _Cutoff;
             CBUFFER_END
 
             TEXTURE2D(_BaseMap);
@@ -104,6 +108,9 @@ Shader "PS1/GhostDissolve"
             half4 frag(Varyings i) : SV_Target
             {
                 half4 tex = SAMPLE_TEXTURE2D(_BaseMap, sampler_BaseMap, i.uv) * _BaseColor;
+                #if defined(_ALPHATEST_ON)
+                    clip(tex.a - _Cutoff);
+                #endif
 
                 // Smooth upward dissipation from feet (0) to head (1) mixed with gentle world-space wisps
                 float hNorm = saturate((i.positionWS.y - _BaseY) / max(0.2, _Height));

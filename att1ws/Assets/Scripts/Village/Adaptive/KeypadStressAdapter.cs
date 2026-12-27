@@ -55,6 +55,8 @@ namespace Ashgrove.Adaptive
                 sideSource.maxDistance = 20f;
                 sideSource.playOnAwake = false;
             }
+            if (MainManager.Instance != null && MainManager.Instance.EffectsMixerGroup != null)
+                sideSource.outputAudioMixerGroup = MainManager.Instance.EffectsMixerGroup;
         }
 
         public void Configure(FourDigitKeypad kp, LightFlicker doorLamp, GameObject figure, AudioClip flickerClip, AudioClip whispers)

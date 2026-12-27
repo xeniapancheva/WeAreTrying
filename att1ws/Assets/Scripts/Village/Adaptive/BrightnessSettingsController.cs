@@ -13,6 +13,7 @@ namespace Ashgrove.Adaptive
         [SerializeField] private Slider brightnessSlider;
 
         private float toastTimer;
+        private string activeToastText;
 
         private void Start()
         {
@@ -59,7 +60,8 @@ namespace Ashgrove.Adaptive
                     brightnessSlider.SetValueWithoutNotify(next);
 
                 int pct = Mathf.RoundToInt(next * 100f);
-                MainManager.Instance.SetPrompt($"Brightness: {pct}%  ([ / ] or Pause -> Options)", new Color(0.85f, 0.85f, 0.82f), true, false);
+                activeToastText = $"Brightness: {pct}%  ([ / ] or Pause -> Options)";
+                MainManager.Instance.SetPrompt(activeToastText, new Color(0.85f, 0.85f, 0.82f), true, false);
                 toastTimer = 2.0f;
             }
 
@@ -67,7 +69,11 @@ namespace Ashgrove.Adaptive
             {
                 toastTimer -= Time.unscaledDeltaTime;
                 if (toastTimer <= 0f)
-                    MainManager.Instance.SetPrompt("", Color.white, true, false);
+                {
+                    if (!string.IsNullOrEmpty(activeToastText) && MainManager.Instance.CurrentSubprompt == activeToastText)
+                        MainManager.Instance.SetPrompt("", Color.white, true, false);
+                    activeToastText = null;
+                }
             }
         }
     }

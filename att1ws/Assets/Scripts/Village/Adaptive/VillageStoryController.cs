@@ -640,7 +640,7 @@ namespace Ashgrove.Adaptive
             if (killerObject != null)
             {
                 var baseK = killerObject.GetComponent<KillerAI>();
-                if (baseK != null) baseK.enabled = false;
+                if (baseK != null) baseK.CancelKillAndDisable();
                 if (adaptiveKiller != null) adaptiveKiller.enabled = false;
 
                 var kAudio = killerObject.GetComponent<AudioSource>();
@@ -696,6 +696,12 @@ namespace Ashgrove.Adaptive
                                 dm.SetTexture("_BaseMap", origMats[m].GetTexture("_BaseMap"));
                             if (origMats[m].HasProperty("_BaseColor"))
                                 dm.SetColor("_BaseColor", origMats[m].GetColor("_BaseColor"));
+                            if (origMats[m].IsKeywordEnabled("_ALPHATEST_ON"))
+                            {
+                                dm.EnableKeyword("_ALPHATEST_ON");
+                                if (origMats[m].HasProperty("_Cutoff"))
+                                    dm.SetFloat("_Cutoff", origMats[m].GetFloat("_Cutoff"));
+                            }
                         }
                         dm.SetFloat("_Dissolve", 0f);
                         dm.SetFloat("_BaseY", killerObject.transform.position.y);
@@ -842,7 +848,18 @@ namespace Ashgrove.Adaptive
         private IEnumerator PlayCarEndingRoutine()
         {
             var player = PlayerBehaviorTracker.Instance != null ? PlayerBehaviorTracker.Instance.Player : null;
-            if (killerObject != null) killerObject.SetActive(false);
+            PlayerBehaviorTracker.Instance?.SetFinalChase(false);
+
+            if (noiseFogAdapter != null) noiseFogAdapter.enabled = false;
+            if (gazeAdapter != null) gazeAdapter.enabled = false;
+
+            if (killerObject != null)
+            {
+                var baseK = killerObject.GetComponent<KillerAI>();
+                if (baseK != null) baseK.CancelKillAndDisable();
+                if (adaptiveKiller != null) adaptiveKiller.enabled = false;
+                killerObject.SetActive(false);
+            }
             if (player != null)
             {
                 player.CanMove(false);
@@ -851,9 +868,12 @@ namespace Ashgrove.Adaptive
                 player.SetHorizontalShake(0f);
                 player.SetScanLineJitter(0f);
                 player.SetColorDrift(0f);
+                player.SetVerticalJump(0f);
+                player.SetHorizontalRipple(0f);
             }
 
             MainManager.Instance.CancelActiveDialogue();
+            MainManager.Instance.ClearTasks();
             MainManager.Instance.SetPrompt("", Color.white, false, false);
             MainManager.Instance.SetPrompt("", Color.white, true, false);
             MainManager.Instance.StopMusic();
@@ -896,6 +916,7 @@ namespace Ashgrove.Adaptive
         // ------------------------------------------------------------------ Helpers
         private void ShowPhysicalNote(string formattedText, string loreId, string followUpLine = null)
         {
+            if (storyNoteScreen != null && storyNoteScreen.activeSelf) return;
             PlayerBehaviorTracker.Instance?.RegisterLoreRead(loreId);
 
             if (storyNoteScreen != null && storyNoteText != null)

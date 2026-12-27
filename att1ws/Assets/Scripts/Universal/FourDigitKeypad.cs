@@ -46,6 +46,7 @@ public class FourDigitKeypad : MonoBehaviour
     private AudioSource effectsPlayer;
 
     private bool playSound;
+    private Coroutine autoSubmitRoutine;
 
     private void Awake()
     {
@@ -102,11 +103,23 @@ public class FourDigitKeypad : MonoBehaviour
     private void OnDisable()
     {
         input.Disable();
+        if (autoSubmitRoutine != null)
+        {
+            StopCoroutine(autoSubmitRoutine);
+            autoSubmitRoutine = null;
+            IsTemporarilyLocked = false;
+        }
+    }
+
+    private void OnDestroy()
+    {
+        input?.Dispose();
     }
 
     private void Update()
     {
-        if (MainManager.Instance.IsPaused || MainManager.Instance.IsExecutingTriggers || IsTemporarilyLocked) return;
+        if (focusOn != null && !focusOn.IsFocused) return;
+        if (MainManager.Instance == null || MainManager.Instance.IsPaused || MainManager.Instance.IsExecutingTriggers || IsTemporarilyLocked) return;
 
         playSound = false;
 
@@ -136,7 +149,10 @@ public class FourDigitKeypad : MonoBehaviour
             displays[displayIndex].text = num.ToString();
 
             if (autoSubmitOnFourthDigit && displayIndex == 3)
-                StartCoroutine(AutoSubmitAfterBriefPause());
+            {
+                if (autoSubmitRoutine != null) StopCoroutine(autoSubmitRoutine);
+                autoSubmitRoutine = StartCoroutine(AutoSubmitAfterBriefPause());
+            }
         }
     }
 
@@ -144,7 +160,9 @@ public class FourDigitKeypad : MonoBehaviour
     {
         IsTemporarilyLocked = true;
         yield return new WaitForSeconds(0.18f);
+        autoSubmitRoutine = null;
         IsTemporarilyLocked = false;
+        if (focusOn != null && !focusOn.IsFocused) yield break;
         PressSubmit();
     }
 
